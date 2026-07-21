@@ -13,6 +13,11 @@ namespace CameoIFV.Core.Install;
 public static class SupportDirManager
 {
     public const string MigrationMarker = ".ifv-migrated";
+    public const string CameoCareerMigrationMarker = ".ifv-cameo-career-migrated";
+
+    const string CameoModId = "cameo";
+    const string CameoCareerFile = "cameo-career.yaml";
+    const string CameoLegacyStatisticsFile = "cameo-statistics.yaml";
 
     /// <summary>Root-level files shared by all OpenRA mods, copied verbatim (mod-agnostic).</summary>
     static readonly string[] SharedRootFiles = { "settings.yaml", "player.oraid" };
@@ -33,17 +38,99 @@ public static class SupportDirManager
     {
         Directory.CreateDirectory(supportDir);
 
+        var source = sharedSupportDir ?? DefaultSharedSupportDir();
+        if (engineModId.Equals(CameoModId, StringComparison.OrdinalIgnoreCase) &&
+            source is not null && Directory.Exists(source) && !PathsEqual(source, supportDir))
+            MigrateCameoCareer(source, supportDir);
+
         var marker = Path.Combine(supportDir, MigrationMarker);
         if (File.Exists(marker))
             return supportDir;
 
-        var source = sharedSupportDir ?? DefaultSharedSupportDir();
         if (source is not null && Directory.Exists(source) && !PathsEqual(source, supportDir))
             Migrate(source, supportDir, engineModId);
 
         // Write the marker even when nothing was copied, so we don't re-scan the shared dir every launch.
         TryWriteMarker(marker);
         return supportDir;
+    }
+
+    static void MigrateCameoCareer(string source, string dest)
+    {
+        var marker = Path.Combine(dest, CameoCareerMigrationMarker);
+        if (File.Exists(marker))
+            return;
+
+        var destinationCareer = Path.Combine(dest, CameoCareerFile);
+        var destinationLegacy = Path.Combine(dest, CameoLegacyStatisticsFile);
+
+        // Existing isolated data always wins. The launcher cannot safely merge two careers.
+        if (File.Exists(destinationCareer) || File.Exists(destinationLegacy))
+        {
+            TryWriteMarker(marker);
+            return;
+        }
+
+        var sourceCareer = Path.Combine(source, CameoCareerFile);
+        if (File.Exists(sourceCareer))
+        {
+            if (TryCopyFileAtomically(sourceCareer, destinationCareer))
+            {
+                TryCopyFileAtomically(sourceCareer + ".bak", destinationCareer + ".bak");
+                TryWriteMarker(marker);
+            }
+
+            return;
+        }
+
+        var sourceLegacy = Path.Combine(source, CameoLegacyStatisticsFile);
+        if (TryCopyFileAtomically(sourceLegacy, destinationLegacy))
+            TryWriteMarker(marker);
+    }
+
+    static bool TryCopyFileAtomically(string source, string dest)
+    {
+        if (!File.Exists(source))
+            return false;
+
+        var directory = Path.GetDirectoryName(dest)!;
+        Directory.CreateDirectory(directory);
+
+        // An interrupted migration can only leave temporary files. Remove them before retrying;
+        // the authoritative destination is published by a same-directory atomic rename.
+        foreach (var stale in Directory.EnumerateFiles(directory, Path.GetFileName(dest) + ".ifv-copy-*"))
+        {
+            try { File.Delete(stale); }
+            catch { /* best effort; a unique new temporary path can still be attempted */ }
+        }
+
+        var temporary = dest + ".ifv-copy-" + Guid.NewGuid().ToString("N");
+        try
+        {
+            using (var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read))
+            using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                input.CopyTo(output);
+                output.Flush(flushToDisk: true);
+                if (output.Length != input.Length)
+                    return false;
+            }
+
+            if (File.Exists(dest))
+                return true;
+
+            File.Move(temporary, dest);
+            return true;
+        }
+        catch
+        {
+            return File.Exists(dest);
+        }
+        finally
+        {
+            try { if (File.Exists(temporary)) File.Delete(temporary); }
+            catch { /* retried and cleaned on a later launch */ }
+        }
     }
 
     static void Migrate(string source, string dest, string engineModId)
