@@ -65,4 +65,60 @@ public class SupportDirManagerTests
         Assert.True(Directory.Exists(support));
         Assert.True(File.Exists(Path.Combine(support, SupportDirManager.MigrationMarker)));
     }
+
+    [Fact]
+    public void Prepare_MigratesCameoCareer_WhenGeneralMigrationAlreadyRan()
+    {
+        using var temp = new TempDir();
+        var shared = Path.Combine(temp.Path, "AppData", "OpenRA");
+        var support = Path.Combine(temp.Path, "support", "cameo");
+        Directory.CreateDirectory(shared);
+        Directory.CreateDirectory(support);
+        File.WriteAllText(Path.Combine(support, SupportDirManager.MigrationMarker), "older migration");
+        File.WriteAllText(Path.Combine(shared, "cameo-career.yaml"), "SchemaVersion: 1");
+        File.WriteAllText(Path.Combine(shared, "cameo-career.yaml.bak"), "backup");
+
+        SupportDirManager.Prepare(support, "cameo", shared);
+
+        Assert.Equal("SchemaVersion: 1", File.ReadAllText(Path.Combine(support, "cameo-career.yaml")));
+        Assert.Equal("backup", File.ReadAllText(Path.Combine(support, "cameo-career.yaml.bak")));
+        Assert.True(File.Exists(Path.Combine(support, SupportDirManager.CameoCareerMigrationMarker)));
+        Assert.True(File.Exists(Path.Combine(shared, "cameo-career.yaml")));
+    }
+
+    [Fact]
+    public void Prepare_MigratesLegacyCameoStatistics_WithoutOverwritingIsolatedData()
+    {
+        using var temp = new TempDir();
+        var shared = Path.Combine(temp.Path, "AppData", "OpenRA");
+        var support = Path.Combine(temp.Path, "support", "cameo");
+        Directory.CreateDirectory(shared);
+        File.WriteAllText(Path.Combine(shared, "cameo-statistics.yaml"), "legacy");
+
+        SupportDirManager.Prepare(support, "cameo", shared);
+        Assert.Equal("legacy", File.ReadAllText(Path.Combine(support, "cameo-statistics.yaml")));
+
+        File.Delete(Path.Combine(support, SupportDirManager.CameoCareerMigrationMarker));
+        File.WriteAllText(Path.Combine(support, "cameo-statistics.yaml"), "isolated");
+        File.WriteAllText(Path.Combine(shared, "cameo-statistics.yaml"), "changed shared");
+        SupportDirManager.Prepare(support, "cameo", shared);
+
+        Assert.Equal("isolated", File.ReadAllText(Path.Combine(support, "cameo-statistics.yaml")));
+        Assert.True(File.Exists(Path.Combine(support, SupportDirManager.CameoCareerMigrationMarker)));
+    }
+
+    [Fact]
+    public void Prepare_DoesNotMigrateCameoCareer_ForAnotherMod()
+    {
+        using var temp = new TempDir();
+        var shared = Path.Combine(temp.Path, "AppData", "OpenRA");
+        var support = Path.Combine(temp.Path, "support", "combined-arms");
+        Directory.CreateDirectory(shared);
+        File.WriteAllText(Path.Combine(shared, "cameo-career.yaml"), "career");
+
+        SupportDirManager.Prepare(support, "ca", shared);
+
+        Assert.False(File.Exists(Path.Combine(support, "cameo-career.yaml")));
+        Assert.False(File.Exists(Path.Combine(support, SupportDirManager.CameoCareerMigrationMarker)));
+    }
 }
