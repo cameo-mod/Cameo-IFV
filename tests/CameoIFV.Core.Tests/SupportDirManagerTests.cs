@@ -121,4 +121,28 @@ public class SupportDirManagerTests
         Assert.False(File.Exists(Path.Combine(support, "cameo-career.yaml")));
         Assert.False(File.Exists(Path.Combine(support, SupportDirManager.CameoCareerMigrationMarker)));
     }
+
+    [Fact]
+    public void Prepare_RetriesAfterInterruptedCareerTemporaryCopy()
+    {
+        using var temp = new TempDir();
+        var shared = Path.Combine(temp.Path, "AppData", "OpenRA");
+        var support = Path.Combine(temp.Path, "support", "cameo");
+        Directory.CreateDirectory(shared);
+        Directory.CreateDirectory(support);
+        var sourceCareer = Path.Combine(shared, "cameo-career.yaml");
+        var destinationCareer = Path.Combine(support, "cameo-career.yaml");
+        File.WriteAllText(sourceCareer, "SchemaVersion: 1\nCareerId: complete\n");
+
+        // Simulate process termination during the previous copy. No final file or marker was published.
+        var interruptedTemporary = destinationCareer + ".ifv-copy-interrupted";
+        File.WriteAllText(interruptedTemporary, "SchemaVer");
+
+        SupportDirManager.Prepare(support, "cameo", shared);
+
+        Assert.Equal(File.ReadAllText(sourceCareer), File.ReadAllText(destinationCareer));
+        Assert.False(File.Exists(interruptedTemporary));
+        Assert.True(File.Exists(Path.Combine(support, SupportDirManager.CameoCareerMigrationMarker)));
+        Assert.Empty(Directory.GetFiles(support, "cameo-career.yaml.ifv-copy-*"));
+    }
 }

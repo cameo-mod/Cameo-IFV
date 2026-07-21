@@ -74,10 +74,9 @@ public static class SupportDirManager
         var sourceCareer = Path.Combine(source, CameoCareerFile);
         if (File.Exists(sourceCareer))
         {
-            TryCopyFile(sourceCareer, destinationCareer);
-            if (File.Exists(destinationCareer))
+            if (TryCopyFileAtomically(sourceCareer, destinationCareer))
             {
-                TryCopyFile(sourceCareer + ".bak", destinationCareer + ".bak");
+                TryCopyFileAtomically(sourceCareer + ".bak", destinationCareer + ".bak");
                 TryWriteMarker(marker);
             }
 
@@ -85,9 +84,53 @@ public static class SupportDirManager
         }
 
         var sourceLegacy = Path.Combine(source, CameoLegacyStatisticsFile);
-        TryCopyFile(sourceLegacy, destinationLegacy);
-        if (File.Exists(destinationLegacy))
+        if (TryCopyFileAtomically(sourceLegacy, destinationLegacy))
             TryWriteMarker(marker);
+    }
+
+    static bool TryCopyFileAtomically(string source, string dest)
+    {
+        if (!File.Exists(source))
+            return false;
+
+        var directory = Path.GetDirectoryName(dest)!;
+        Directory.CreateDirectory(directory);
+
+        // An interrupted migration can only leave temporary files. Remove them before retrying;
+        // the authoritative destination is published by a same-directory atomic rename.
+        foreach (var stale in Directory.EnumerateFiles(directory, Path.GetFileName(dest) + ".ifv-copy-*"))
+        {
+            try { File.Delete(stale); }
+            catch { /* best effort; a unique new temporary path can still be attempted */ }
+        }
+
+        var temporary = dest + ".ifv-copy-" + Guid.NewGuid().ToString("N");
+        try
+        {
+            using (var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read))
+            using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                input.CopyTo(output);
+                output.Flush(flushToDisk: true);
+                if (output.Length != input.Length)
+                    return false;
+            }
+
+            if (File.Exists(dest))
+                return true;
+
+            File.Move(temporary, dest);
+            return true;
+        }
+        catch
+        {
+            return File.Exists(dest);
+        }
+        finally
+        {
+            try { if (File.Exists(temporary)) File.Delete(temporary); }
+            catch { /* retried and cleaned on a later launch */ }
+        }
     }
 
     static void Migrate(string source, string dest, string engineModId)
