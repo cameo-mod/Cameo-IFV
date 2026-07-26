@@ -29,6 +29,7 @@ Cameo-IFV fixes that and generalises the launcher so any OpenRA mod is just a co
 - **Multi-mod by config.** A mod is data: an id, a display name, and one or more release sources
   (repo + channel + per-OS asset filter). See [config/catalog.default.json](config/catalog.default.json).
   - Cameo: a single feed at `cameo-mod/Cameo-mod` (no separate dev channel).
+  - Crystallized Nexus: prereleases from `DoGyAUT/crystallized-nexus`, using full-download fallback.
   - Combined Arms: stable at `Inq8/CAmod`, dev at `darkademic/CAmod`.
   - You Must Construct Additional: stable at `patrickwieth/YMCA`.
   - OpenE2140: stable at `OpenE2140/OpenE2140`.

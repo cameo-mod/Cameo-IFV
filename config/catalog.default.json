@@ -19,6 +19,24 @@
       ]
     },
     {
+      "id": "crystallized-nexus",
+      "displayName": "Crystallized Nexus",
+      "engineModId": "cn",
+      "launchExecutable": "CrystallizedNexus.exe",
+      "sources": [
+        {
+          "channel": "Stable",
+          "repository": "DoGyAUT/crystallized-nexus",
+          "assets": {
+            "windows": {
+              "assetSuffix": "-x64-winportable.zip",
+              "zsyncSuffix": null
+            }
+          }
+        }
+      ]
+    },
+    {
       "id": "combined-arms",
       "displayName": "Combined Arms",
       "engineModId": "ca",

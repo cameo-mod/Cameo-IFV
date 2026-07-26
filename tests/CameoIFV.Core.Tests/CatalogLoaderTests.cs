@@ -31,6 +31,7 @@ public class CatalogLoaderTests
             new[]
             {
                 "cameo",
+                "crystallized-nexus",
                 "combined-arms",
                 "ymca",
                 "opene2140",
@@ -53,6 +54,16 @@ public class CatalogLoaderTests
         var win = cameo.Sources[0].Assets["windows"];
         Assert.Equal("-x64-winportable.zip", win.AssetSuffix);
         Assert.Equal("-x64-winportable.zip.zsync", win.ZsyncSuffix);
+
+        var crystallizedNexus = catalog.Mods.Single(m => m.Id == "crystallized-nexus");
+        Assert.Equal("Crystallized Nexus", crystallizedNexus.DisplayName);
+        Assert.Equal("cn", crystallizedNexus.EngineModId);
+        Assert.Equal("CrystallizedNexus.exe", crystallizedNexus.LaunchExecutable);
+        var crystallizedNexusSource = Assert.Single(crystallizedNexus.Sources);
+        Assert.Equal(ReleaseChannel.Stable, crystallizedNexusSource.Channel);
+        Assert.Equal("DoGyAUT/crystallized-nexus", crystallizedNexusSource.Repository);
+        Assert.Equal("-x64-winportable.zip", crystallizedNexusSource.Assets["windows"].AssetSuffix);
+        Assert.Null(crystallizedNexusSource.Assets["windows"].ZsyncSuffix);
 
         // CA stable/dev live in different repos.
         var ca = catalog.Mods.Single(m => m.Id == "combined-arms");
