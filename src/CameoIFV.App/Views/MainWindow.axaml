@@ -9,7 +9,7 @@
         mc:Ignorable="d" d:DesignWidth="760" d:DesignHeight="520"
         x:Class="CameoIFV.App.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
-        Icon="/Assets/avalonia-logo.ico"
+        Icon="/Assets/cameo-ifv.ico"
         Width="900" Height="660"
         WindowStartupLocation="CenterScreen"
         Title="{Binding WindowTitle}">
