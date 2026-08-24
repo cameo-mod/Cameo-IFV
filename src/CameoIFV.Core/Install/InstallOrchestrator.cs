@@ -101,7 +101,7 @@ public sealed class InstallOrchestrator
             """);
             TryDeleteDir(stagingDir);
             Directory.CreateDirectory(stagingDir);
-            ZipFile.ExtractToDirectory(plan.OutputZipPath, stagingDir);
+            ExtractZipToDirectory(plan.OutputZipPath, stagingDir);
 
             var stagedExe = ExecutableLocator.Locate(stagingDir, mod.LaunchExecutable);
             var extractedSize = DirectorySize(stagingDir);
@@ -166,6 +166,112 @@ public sealed class InstallOrchestrator
         using var archive = ZipFile.OpenRead(zipPath);
         if (archive.Entries.Count == 0)
             throw new InvalidDataException("Assembled archive contains no entries.");
+    }
+
+    /// <summary>
+    /// Extracts an archive while tolerating duplicate entries that resolve to the same filesystem path
+    /// only when their contents are identical. Some upstream portable archives contain case-only
+    /// duplicates; the framework extractor otherwise fails on the second entry even when it is safe.
+    /// </summary>
+    private static void ExtractZipToDirectory(string zipPath, string destinationDirectory)
+    {
+        using var archive = ZipFile.OpenRead(zipPath);
+        var destinationRoot = Path.GetFullPath(destinationDirectory);
+        var destinationPrefix = destinationRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+            + Path.DirectorySeparatorChar;
+        var pathComparison = OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+        var pathComparer = OperatingSystem.IsWindows()
+            ? StringComparer.OrdinalIgnoreCase
+            : StringComparer.Ordinal;
+        var entriesByTarget = new Dictionary<string, (string ArchivePath, bool IsDirectory, long Length)>(pathComparer);
+
+        foreach (var entry in archive.Entries)
+        {
+            if (OperatingSystem.IsWindows() && ContainsInvalidWindowsEntryPathCharacter(entry.FullName))
+                throw new InvalidDataException($"Archive entry '{entry.FullName}' contains a filename character unsupported on Windows.");
+
+            var relativePath = entry.FullName.Replace('/', Path.DirectorySeparatorChar);
+            if (OperatingSystem.IsWindows())
+                relativePath = relativePath.Replace('\\', Path.DirectorySeparatorChar);
+
+            var targetPath = Path.GetFullPath(Path.Combine(destinationRoot, relativePath));
+            if (!targetPath.StartsWith(destinationPrefix, pathComparison))
+                throw new InvalidDataException($"Archive entry '{entry.FullName}' is outside the destination directory.");
+
+            var isDirectory = relativePath.EndsWith(Path.DirectorySeparatorChar);
+            if (entriesByTarget.TryGetValue(targetPath, out var existing))
+            {
+                if (existing.IsDirectory != isDirectory ||
+                    (isDirectory && entry.Length != 0) ||
+                    (!isDirectory && (existing.Length != entry.Length || !EntryMatchesExtractedFile(targetPath, entry))))
+                    throw new InvalidDataException(
+                        $"Archive entries '{existing.ArchivePath}' and '{entry.FullName}' resolve to the same path but have different contents.");
+
+                continue;
+            }
+
+            if (isDirectory)
+            {
+                if (entry.Length != 0)
+                    throw new InvalidDataException($"Archive directory entry '{entry.FullName}' contains data.");
+
+                Directory.CreateDirectory(targetPath);
+            }
+            else
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(targetPath)!);
+                entry.ExtractToFile(targetPath, overwrite: false);
+            }
+
+            entriesByTarget.Add(targetPath, (entry.FullName, isDirectory, entry.Length));
+        }
+    }
+
+    private static bool EntryMatchesExtractedFile(string extractedPath, ZipArchiveEntry entry)
+    {
+        using var leftStream = File.OpenRead(extractedPath);
+        using var rightStream = entry.Open();
+        var leftBuffer = new byte[81920];
+        var rightBuffer = new byte[leftBuffer.Length];
+
+        while (true)
+        {
+            var leftRead = ReadBuffer(leftStream, leftBuffer);
+            var rightRead = ReadBuffer(rightStream, rightBuffer);
+            if (leftRead != rightRead || !leftBuffer.AsSpan(0, leftRead).SequenceEqual(rightBuffer.AsSpan(0, rightRead)))
+                return false;
+
+            if (leftRead == 0)
+                return true;
+        }
+    }
+
+    private static bool ContainsInvalidWindowsEntryPathCharacter(string path)
+    {
+        foreach (var c in path)
+        {
+            if (c < ' ' || c is '"' or '*' or ':' or '<' or '>' or '?' or '|')
+                return true;
+        }
+
+        return false;
+    }
+
+    private static int ReadBuffer(Stream stream, byte[] buffer)
+    {
+        var totalRead = 0;
+        while (totalRead < buffer.Length)
+        {
+            var read = stream.Read(buffer, totalRead, buffer.Length - totalRead);
+            if (read == 0)
+                break;
+
+            totalRead += read;
+        }
+
+        return totalRead;
     }
 
     private static void TryDelete(string path)

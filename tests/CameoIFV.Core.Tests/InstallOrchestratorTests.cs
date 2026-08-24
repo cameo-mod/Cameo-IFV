@@ -253,6 +253,122 @@ public class InstallOrchestratorTests
     }
 
     [Fact]
+    public async Task Install_AllowsIdenticalCaseOnlyDuplicateEntries()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"ifv-install-{Guid.NewGuid():N}");
+        try
+        {
+            var paths = new LauncherPaths(root);
+            var planner = new UpdatePlanner(paths);
+            var zip = MakeZip(
+                ("CameoMod.exe", "MZ"),
+                ("mods/ca/maps/TwoSides/map.yaml", "identical"),
+                ("mods/ca/maps/twosides/map.yaml", "identical"));
+            var orchestrator = new InstallOrchestrator(paths, planner, new FakeUpdater(zip));
+
+            var result = await orchestrator.InstallAsync(CameoMod(), Release("duplicate-map"), progress: null, default);
+
+            var mapPath = Path.Combine(result.InstanceDir, "mods", "ca", "maps", "TwoSides", "map.yaml");
+            Assert.Equal("identical", await File.ReadAllTextAsync(mapPath));
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Install_RejectsConflictingCaseOnlyDuplicateEntries()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"ifv-install-{Guid.NewGuid():N}");
+        try
+        {
+            var paths = new LauncherPaths(root);
+            var planner = new UpdatePlanner(paths);
+            var release = Release("conflicting-map");
+            var good = new InstallOrchestrator(
+                paths,
+                planner,
+                new FakeUpdater(MakeZip(("CameoMod.exe", "MZ"), ("marker.txt", "preserve me"))));
+            var installed = await good.InstallAsync(CameoMod(), release, progress: null, default);
+
+            var zip = MakeZip(
+                ("CameoMod.exe", "MZ"),
+                ("mods/ca/maps/TwoSides/map.yaml", "first"),
+                ("mods/ca/maps/twosides/map.yaml", "second"));
+            var orchestrator = new InstallOrchestrator(paths, planner, new FakeUpdater(zip));
+
+            var exception = await Assert.ThrowsAsync<InvalidDataException>(() =>
+                orchestrator.InstallAsync(CameoMod(), release, progress: null, default));
+
+            Assert.Contains("resolve to the same path but have different contents", exception.Message);
+            Assert.Equal("preserve me", await File.ReadAllTextAsync(Path.Combine(installed.InstanceDir, "marker.txt")));
+            Assert.Empty(Directory.EnumerateDirectories(Path.GetDirectoryName(installed.InstanceDir)!, "*.staging-*"));
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Install_RejectsEntryNamesThatTheWindowsExtractorWouldSanitize()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        var root = Path.Combine(Path.GetTempPath(), $"ifv-install-{Guid.NewGuid():N}");
+        try
+        {
+            var paths = new LauncherPaths(root);
+            var planner = new UpdatePlanner(paths);
+            var zip = MakeZip(
+                ("CameoMod.exe", "MZ"),
+                ("file_name.txt", "first"),
+                ("file:name.txt", "second"));
+            var orchestrator = new InstallOrchestrator(paths, planner, new FakeUpdater(zip));
+
+            var exception = await Assert.ThrowsAsync<InvalidDataException>(() =>
+                orchestrator.InstallAsync(CameoMod(), Release("invalid-name"), progress: null, default));
+
+            Assert.Contains("filename character unsupported on Windows", exception.Message);
+            Assert.False(Directory.Exists(paths.InstanceDir("cameo", "invalid-name")));
+            Assert.Empty(Directory.EnumerateDirectories(Path.Combine(paths.InstancesDir, "cameo"), "*.staging-*"));
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Install_RejectsDuplicateDirectoryEntryContainingData()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"ifv-install-{Guid.NewGuid():N}");
+        try
+        {
+            var paths = new LauncherPaths(root);
+            var planner = new UpdatePlanner(paths);
+            var zip = MakeZip(
+                ("CameoMod.exe", "MZ"),
+                ("folder/", ""),
+                ("folder/", "hidden-data"));
+            var orchestrator = new InstallOrchestrator(paths, planner, new FakeUpdater(zip));
+
+            var exception = await Assert.ThrowsAsync<InvalidDataException>(() =>
+                orchestrator.InstallAsync(CameoMod(), Release("invalid-directory"), progress: null, default));
+
+            Assert.Contains("resolve to the same path but have different contents", exception.Message);
+            Assert.False(Directory.Exists(paths.InstanceDir("cameo", "invalid-directory")));
+            Assert.Empty(Directory.EnumerateDirectories(Path.Combine(paths.InstancesDir, "cameo"), "*.staging-*"));
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task FailedReinstall_PreservesExistingInstance()
     {
         var root = Path.Combine(Path.GetTempPath(), $"ifv-install-{Guid.NewGuid():N}");
