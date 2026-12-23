@@ -84,7 +84,9 @@ public class ReleaseChannelTests : IDisposable
         using var ms = new MemoryStream();
         using (var archive = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
         {
-            using var w = new StreamWriter(archive.CreateEntry("CameoMod.exe").Open());
+            var entry = archive.CreateEntry("CameoMod.exe");
+            entry.LastWriteTime = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+            using var w = new StreamWriter(entry.Open());
             w.Write("MZ");
         }
         return ms.ToArray();
@@ -100,10 +102,14 @@ public class ReleaseChannelTests : IDisposable
         AssetUrl = new Uri("https://example/zip"),
         AssetName = tag + ".zip",
         AssetSize = 0,
-        AssetDigest = digest,
+        // A beta installs only with a matching checksum; "none" leaves it out.
+        AssetDigest = digest == "none" ? null
+            : digest ?? (channel == ReleaseChannel.Beta ? GoodDigest : null),
         AssetId = 1,
         AssetUpdatedAt = DateTimeOffset.UtcNow,
     };
+
+    private static readonly string GoodDigest = "sha256:" + Convert.ToHexString(SHA256.HashData(Zip())).ToLowerInvariant();
 
     private static readonly ModDefinition Mod = new() { Id = "cameo", DisplayName = "Cameo", LaunchExecutable = "CameoMod.exe" };
 
@@ -139,7 +145,7 @@ public class ReleaseChannelTests : IDisposable
         Assert.Equal(new[] { "beta", "main" }, manager.ListInstalled(Mod).Select(i => i.Tag).Order());
 
         manager.DemoteFromSingleInstance(Mod);
-        Assert.Equal(new[] { "beta-1", "playtest-1" }, manager.ListInstalled(Mod).Select(i => i.Tag).Order());
+        Assert.Equal(new[] { "beta-1+beta", "playtest-1" }, manager.ListInstalled(Mod).Select(i => i.Tag).Order());
     }
 
     [Fact]
@@ -162,6 +168,105 @@ public class ReleaseChannelTests : IDisposable
         await orchestrator.InstallAsync(Mod, Release("beta-1", ReleaseChannel.Beta, digest), null, default);
 
         Assert.Single(manager.ListInstalled(Mod));
+    }
+
+    [Theory]
+    [InlineData("none")]
+    [InlineData("sha256:")]
+    [InlineData("sha256:0000000000000000000000000000000000000000000000000000000000000000")]
+    public async Task ABetaWithAMissingOrWrongChecksum_IsRefused_AndTheOldInstallStays(string digest)
+    {
+        var (orchestrator, manager, _) = Services();
+        await orchestrator.InstallAsync(Mod, Release("beta-20261201", ReleaseChannel.Beta), null, default, singleInstance: true);
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => orchestrator.InstallAsync(
+            Mod, Release("beta-20261226", ReleaseChannel.Beta, digest), null, default, singleInstance: true));
+
+        Assert.Equal("Beta (beta-20261201)", Assert.Single(manager.ListInstalled(Mod)).DisplayVersion);
+    }
+
+    [Fact]
+    public async Task BetaStableBeta_SideBySide_EachTabSeesOnlyItsOwn()
+    {
+        var (orchestrator, manager, _) = Services();
+
+        // "Update in place" off, and the same tag on both channels: the folders must still differ.
+        await orchestrator.InstallAsync(Mod, Release("beta-20261226", ReleaseChannel.Beta), null, default);
+        await orchestrator.InstallAsync(Mod, Release("beta-20261226", ReleaseChannel.Stable), null, default);
+        await orchestrator.InstallAsync(Mod, Release("playtest-20261220", ReleaseChannel.Stable), null, default);
+        await orchestrator.InstallAsync(Mod, Release("beta-20261228", ReleaseChannel.Beta), null, default);
+
+        Assert.Equal(new[] { "beta-20261226+beta", "beta-20261228+beta" },
+            manager.ListInstalled(Mod, ReleaseChannel.Beta).Select(i => i.Tag).Order());
+        Assert.Equal(new[] { "beta-20261226", "playtest-20261220" },
+            manager.ListInstalled(Mod, ReleaseChannel.Stable).Select(i => i.Tag).Order());
+    }
+
+    [Fact]
+    public async Task AnInstall_NeverReplacesTheOtherChannelsFolder()
+    {
+        var (orchestrator, manager, _) = Services();
+        await orchestrator.InstallAsync(Mod, Release("x+beta", ReleaseChannel.Stable), null, default);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => orchestrator.InstallAsync(Mod, Release("x", ReleaseChannel.Beta), null, default));
+
+        Assert.False(Assert.Single(manager.ListInstalled(Mod)).IsBeta);
+    }
+
+    private sealed class Pages(params string[] pages) : HttpMessageHandler
+    {
+        public List<string> Asked { get; } = new();
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var url = request.RequestUri!.ToString();
+            Asked.Add(url);
+            var at = url.Contains("&page=") ? int.Parse(url[(url.IndexOf("&page=") + 6)..]) : 1;
+            var body = at <= pages.Length ? pages[at - 1] : "[]";
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) });
+        }
+    }
+
+    private static string Releases(params (string Tag, bool Prerelease)[] releases)
+        => "[" + string.Join(",", releases.Select(r =>
+        {
+            var suffix = r.Tag.StartsWith("beta") ? "-beta" : "";
+            var flag = r.Prerelease ? "true" : "false";
+            return $$"""
+                {"tag_name":"{{r.Tag}}","published_at":"2026-12-26T00:00:00Z","prerelease":{{flag}},"draft":false,"assets":[
+                {"id":1,"name":"CameoMod-{{r.Tag}}-x64-winportable{{suffix}}.zip","size":1,"browser_download_url":"https://example/a.zip"},
+                {"id":2,"name":"CameoMod-{{r.Tag}}-x64-winportable.zip","size":1,"browser_download_url":"https://example/b.zip"}]}
+                """;
+        })) + "]";
+
+    private async Task<(string[] Tags, int Requests)> ListFrom(ReleaseChannel channel, params string[] pages)
+    {
+        var handler = new Pages(pages);
+        var provider = new GitHubReleaseProvider(new HttpClient(handler), new ETagStore(Path.Combine(_root, "etags.json")), perPage: 3);
+        var found = await provider.ListAsync(ShippedCameo().Sources.Single(s => s.Channel == channel), "windows", default);
+        return (found.Select(r => r.TagName).ToArray(), handler.Asked.Count);
+    }
+
+    [Fact]
+    public async Task AFirstPageOfOnlyBetas_StillFindsStable()
+    {
+        var (tags, requests) = await ListFrom(ReleaseChannel.Stable,
+            Releases(("beta-20261228", true), ("beta-20261227", true), ("beta-20261226", true)),
+            Releases(("playtest-20261220", false)));
+
+        Assert.Equal(new[] { "playtest-20261220" }, tags);
+        Assert.Equal(2, requests);
+    }
+
+    [Fact]
+    public async Task OnlyDatedBetaTagsAreBeta_AndNoBetaTagIsEverStable()
+    {
+        var page = Releases(("beta-20261226", true), ("beta-test", true), ("playtest-20261224", true));
+        var mistagged = Releases(("beta-20261227", false), ("playtest-20261220", false));
+
+        Assert.Equal(new[] { "beta-20261226" }, (await ListFrom(ReleaseChannel.Beta, page)).Tags);
+        Assert.Equal(new[] { "playtest-20261220" }, (await ListFrom(ReleaseChannel.Stable, mistagged)).Tags);
     }
 
     [Fact]

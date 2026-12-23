@@ -141,6 +141,8 @@ public partial class MainWindowViewModel : ViewModelBase
         SelectedRelease = null;
         HasNoReleases = false;
         IsBetaChannel = value?.Source.Channel == ReleaseChannel.Beta;
+        // The Installed list, Play and the folder buttons follow the channel.
+        RefreshInstalled();
 
         NotifyCommandStatesChanged();
         _ = RefreshReleasesAsync();
@@ -655,7 +657,8 @@ public partial class MainWindowViewModel : ViewModelBase
         if (SelectedMod is null)
             return;
 
-        foreach (var instance in _services.Instances.ListInstalled(SelectedMod))
+        var channel = SelectedChannel?.Source.Channel ?? ReleaseChannel.Stable;
+        foreach (var instance in _services.Instances.ListInstalled(SelectedMod, channel))
             InstalledInstances.Add(instance);
 
         SelectedInstance = InstalledInstances.FirstOrDefault();

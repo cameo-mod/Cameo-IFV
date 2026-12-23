@@ -63,6 +63,12 @@ public sealed class InstanceManager
             .ToList();
     }
 
+    /// <summary>
+    /// The installs a channel's tab offers: beta builds on Beta, everything else on the others.
+    /// </summary>
+    public IReadOnlyList<InstalledInstance> ListInstalled(ModDefinition mod, ReleaseChannel channel)
+        => ListInstalled(mod).Where(i => i.IsBeta == (channel == ReleaseChannel.Beta)).ToList();
+
     public void Delete(InstalledInstance instance)
     {
         if (Directory.Exists(instance.Dir))
@@ -94,6 +100,9 @@ public sealed class InstanceManager
             var slotDir = _paths.InstanceDir(mod.Id, slot);
             if (PathsEqual(latest.Dir, slotDir))
                 return; // the latest install already has the fixed name
+
+            if (InstallOrchestrator.BelongsToAnotherChannel(slotDir, latest.Channel))
+                return;
 
             if (Directory.Exists(slotDir))
             {
@@ -132,11 +141,12 @@ public sealed class InstanceManager
             if (!Directory.Exists(slotDir))
                 return;
 
-            var version = ReadMetadata(slotDir)?.Tag;
+            var metadata = ReadMetadata(slotDir);
+            var version = metadata?.Tag;
             if (string.IsNullOrWhiteSpace(version))
                 return;
 
-            var versionDir = _paths.InstanceDir(mod.Id, version);
+            var versionDir = _paths.InstanceDir(mod.Id, InstallOrchestrator.VersionFolder(version, metadata!.Channel));
             if (PathsEqual(versionDir, slotDir) || Directory.Exists(versionDir))
                 return;
 

@@ -79,6 +79,12 @@ public sealed class ReleaseSource
     /// <summary>Which releases of the repository belong to this channel.</summary>
     public ReleaseFilter Releases { get; set; } = ReleaseFilter.All;
 
+    /// <summary>When set, only tags matching this regular expression belong to the channel.</summary>
+    public string? TagPattern { get; set; }
+
+    /// <summary>Tags matching this regular expression never belong to the channel.</summary>
+    public string? ExcludedTagPattern { get; set; }
+
     /// <summary>
     /// Per-OS asset selection. Windows-first today, but the core stays OS-agnostic:
     /// the active platform key selects which asset suffix to match in a release.

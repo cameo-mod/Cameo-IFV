@@ -10,6 +10,7 @@
           "channel": "Stable",
           "repository": "cameo-mod/Cameo-mod",
           "releases": "Published",
+          "excludedTagPattern": "^beta-",
           "assets": {
             "windows": {
               "assetSuffix": "-x64-winportable.zip",
@@ -21,6 +22,7 @@
           "channel": "Beta",
           "repository": "cameo-mod/Cameo-mod",
           "releases": "Prerelease",
+          "tagPattern": "^beta-\\d{8}$",
           "assets": {
             "windows": {
               "assetSuffix": "-x64-winportable-beta.zip",

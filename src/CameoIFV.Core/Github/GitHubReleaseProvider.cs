@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using CameoIFV.Core.Model;
 
 namespace CameoIFV.Core.Github;
@@ -20,6 +21,12 @@ public interface IReleaseProvider
 /// </summary>
 public sealed class GitHubReleaseProvider : IReleaseProvider
 {
+    /// <summary>Most pages read looking for a channel's releases.</summary>
+    private const int Pages = 20;
+
+    /// <summary>Test builds older than this many pages of newer releases are stale.</summary>
+    private const int PrereleasePages = 3;
+
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
 
     private readonly HttpClient _http;
@@ -39,52 +46,67 @@ public sealed class GitHubReleaseProvider : IReleaseProvider
         if (!source.Assets.TryGetValue(platform, out var filter) || string.IsNullOrEmpty(filter.AssetSuffix))
             return Array.Empty<ResolvedRelease>();
 
-        var url = $"https://api.github.com/repos/{source.Repository}/releases?per_page={_perPage}";
-        var body = await FetchWithETagAsync(url, cancellationToken);
-        if (string.IsNullOrEmpty(body))
-            return Array.Empty<ResolvedRelease>();
-
-        var dtos = JsonSerializer.Deserialize<List<GitHubReleaseDto>>(body, JsonOptions) ?? new();
-
         var resolved = new List<ResolvedRelease>();
-        foreach (var dto in dtos)
+        var maxPages = source.Releases == ReleaseFilter.Prerelease ? PrereleasePages : Pages;
+
+        // GitHub lists newest first. A run of releases belonging to another channel can fill whole
+        // pages, so keep going until this channel has something or the list ends.
+        for (var page = 1; page <= maxPages && resolved.Count == 0; page++)
         {
-            if (dto.Draft)
-                continue;
+            var url = $"https://api.github.com/repos/{source.Repository}/releases?per_page={_perPage}"
+                + (page > 1 ? $"&page={page}" : "");
+            var body = await FetchWithETagAsync(url, cancellationToken);
+            if (string.IsNullOrEmpty(body))
+                break;
 
-            if ((source.Releases == ReleaseFilter.Published && dto.Prerelease)
-                || (source.Releases == ReleaseFilter.Prerelease && !dto.Prerelease))
-                continue;
+            var dtos = JsonSerializer.Deserialize<List<GitHubReleaseDto>>(body, JsonOptions) ?? new();
 
-            var asset = dto.Assets.FirstOrDefault(a =>
-                a.Name.EndsWith(filter.AssetSuffix, StringComparison.OrdinalIgnoreCase));
-            if (asset is null)
-                continue;
-
-            Uri? zsyncUrl = null;
-            if (!string.IsNullOrEmpty(filter.ZsyncSuffix))
+            foreach (var dto in dtos)
             {
-                var zsync = dto.Assets.FirstOrDefault(a =>
-                    a.Name.EndsWith(filter.ZsyncSuffix, StringComparison.OrdinalIgnoreCase));
-                if (zsync is not null)
-                    zsyncUrl = new Uri(zsync.BrowserDownloadUrl);
+                if (dto.Draft)
+                    continue;
+
+                if ((source.Releases == ReleaseFilter.Published && dto.Prerelease)
+                    || (source.Releases == ReleaseFilter.Prerelease && !dto.Prerelease))
+                    continue;
+
+                if ((source.TagPattern is { } only && !Regex.IsMatch(dto.TagName, only, RegexOptions.IgnoreCase))
+                    || (source.ExcludedTagPattern is { } never && Regex.IsMatch(dto.TagName, never, RegexOptions.IgnoreCase)))
+                    continue;
+
+                var asset = dto.Assets.FirstOrDefault(a =>
+                    a.Name.EndsWith(filter.AssetSuffix, StringComparison.OrdinalIgnoreCase));
+                if (asset is null)
+                    continue;
+
+                Uri? zsyncUrl = null;
+                if (!string.IsNullOrEmpty(filter.ZsyncSuffix))
+                {
+                    var zsync = dto.Assets.FirstOrDefault(a =>
+                        a.Name.EndsWith(filter.ZsyncSuffix, StringComparison.OrdinalIgnoreCase));
+                    if (zsync is not null)
+                        zsyncUrl = new Uri(zsync.BrowserDownloadUrl);
+                }
+
+                resolved.Add(new ResolvedRelease
+                {
+                    Channel = source.Channel,
+                    TagName = dto.TagName,
+                    DisplayName = string.IsNullOrWhiteSpace(dto.Name) ? dto.TagName : dto.Name,
+                    PublishedAt = dto.PublishedAt,
+                    Prerelease = dto.Prerelease,
+                    AssetUrl = new Uri(asset.BrowserDownloadUrl),
+                    AssetName = asset.Name,
+                    AssetSize = asset.Size,
+                    AssetId = asset.Id,
+                    AssetDigest = asset.Digest,
+                    AssetUpdatedAt = asset.UpdatedAt,
+                    ZsyncUrl = zsyncUrl,
+                });
             }
 
-            resolved.Add(new ResolvedRelease
-            {
-                Channel = source.Channel,
-                TagName = dto.TagName,
-                DisplayName = string.IsNullOrWhiteSpace(dto.Name) ? dto.TagName : dto.Name,
-                PublishedAt = dto.PublishedAt,
-                Prerelease = dto.Prerelease,
-                AssetUrl = new Uri(asset.BrowserDownloadUrl),
-                AssetName = asset.Name,
-                AssetSize = asset.Size,
-                AssetId = asset.Id,
-                AssetDigest = asset.Digest,
-                AssetUpdatedAt = asset.UpdatedAt,
-                ZsyncUrl = zsyncUrl,
-            });
+            if (dtos.Count < _perPage)
+                break;
         }
 
         return resolved

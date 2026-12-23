@@ -43,6 +43,18 @@ public sealed class InstallOrchestrator
     public static string SlotFolder(ReleaseChannel? channel)
         => channel == ReleaseChannel.Beta ? BetaInstanceFolder : SingleInstanceFolder;
 
+    /// <summary>
+    /// The folder for one version when versions are kept side by side. Beta has its own names, so the
+    /// same tag on two channels never shares a folder.
+    /// </summary>
+    public static string VersionFolder(string tag, ReleaseChannel? channel)
+        => channel == ReleaseChannel.Beta ? tag + "+beta" : tag;
+
+    /// <summary>Whether a folder has an install that the other side (beta or not) made.</summary>
+    public static bool BelongsToAnotherChannel(string instanceDir, ReleaseChannel? channel)
+        => InstanceManager.ReadMetadata(instanceDir) is { } existing
+            && (existing.Channel == ReleaseChannel.Beta) != (channel == ReleaseChannel.Beta);
+
     private readonly LauncherPaths _paths;
     private readonly UpdatePlanner _planner;
     private readonly IUpdaterFactory _updaters;
@@ -62,6 +74,17 @@ public sealed class InstallOrchestrator
         bool singleInstance = false)
     {
         _paths.EnsureBaseDirs();
+
+        // Refuse before downloading anything, so nothing installed is touched.
+        if (release.Channel == ReleaseChannel.Beta && Sha256Of(release.AssetDigest) is null)
+            throw new InvalidDataException(
+                $"{release.TagName} was not installed: GitHub lists no SHA-256 checksum for it, and a beta is only "
+                + "installed when its download can be checked. What you have installed was not changed.");
+
+        var folder = singleInstance ? SlotFolder(release.Channel) : VersionFolder(release.TagName, release.Channel);
+        if (BelongsToAnotherChannel(_paths.InstanceDir(mod.Id, folder), release.Channel))
+            throw new InvalidOperationException(
+                $"{release.TagName} was not installed: the folder \"{folder}\" has a build from the other channel.");
 
         var plan = _planner.PlanFor(mod.Id, release);
         var updater = _updaters.ForPlan(plan);
@@ -83,8 +106,7 @@ public sealed class InstallOrchestrator
 
         // In "update in place" mode every release lands in one fixed folder, which SwapIntoPlace then
         // overwrites — giving a stable executable path. The real version still lives in the metadata.
-        var instanceFolder = singleInstance ? SlotFolder(release.Channel) : release.TagName;
-        var instanceDir = _paths.InstanceDir(mod.Id, instanceFolder);
+        var instanceDir = _paths.InstanceDir(mod.Id, folder);
         var stagingDir = instanceDir + ".staging-" + Guid.NewGuid().ToString("N");
 
         try
@@ -166,16 +188,27 @@ public sealed class InstallOrchestrator
         }
     }
 
-    private static void VerifyDigest(string zipPath, string? digest)
+    /// <summary>The hex part of a "sha256:&lt;64 hex&gt;" digest, or null when it is missing or malformed.</summary>
+    private static string? Sha256Of(string? digest)
     {
         const string prefix = "sha256:";
-        if (digest is null || !digest.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || !File.Exists(zipPath))
+        if (digest is null || !digest.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        var hex = digest[prefix.Length..];
+        return hex.Length == 64 && hex.All(Uri.IsHexDigit) ? hex : null;
+    }
+
+    private static void VerifyDigest(string zipPath, string? digest)
+    {
+        if (Sha256Of(digest) is not { } expected || !File.Exists(zipPath))
             return;
 
         using var stream = File.OpenRead(zipPath);
         var actual = Convert.ToHexString(SHA256.HashData(stream));
-        if (!actual.Equals(digest[prefix.Length..], StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("Downloaded archive does not match the SHA256 checksum GitHub lists for it.");
+        if (!actual.Equals(expected, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException(
+                "Downloaded archive does not match the SHA256 checksum GitHub lists for it. Nothing was changed.");
     }
 
     private static void VerifyZip(string zipPath)
