@@ -340,7 +340,7 @@ public partial class MainWindowViewModel : ViewModelBase
         AppendSessionLog(FormatPlayLog(SelectedMod, SelectedInstance));
         try
         {
-            _services.Instances.Launch(SelectedInstance, SelectedMod);
+            _services.Launch(SelectedInstance, SelectedMod);
             Status = $"Launched {SelectedInstance.DisplayVersion}.";
             AppendSessionLog(Status);
         }
@@ -661,7 +661,8 @@ public partial class MainWindowViewModel : ViewModelBase
         foreach (var instance in _services.Instances.ListInstalled(SelectedMod, channel))
             InstalledInstances.Add(instance);
 
-        SelectedInstance = InstalledInstances.FirstOrDefault();
+        // Never preselect an install whose record cannot be read: Play would start it on one click.
+        SelectedInstance = InstalledInstances.FirstOrDefault(i => !i.IsUnverified);
         PlayCommand.NotifyCanExecuteChanged();
         DeleteCommand.NotifyCanExecuteChanged();
     }

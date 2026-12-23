@@ -9,7 +9,10 @@ public sealed record InstalledInstance(string ModId, string Tag, string Dir, str
 {
     public bool IsRunnable => ExecutablePath is not null && File.Exists(ExecutablePath);
 
-    public ReleaseChannel Channel => Metadata?.Channel ?? ReleaseChannel.Stable;
+    public ReleaseChannel Channel => InstallRecord.ChannelOf(Dir, Metadata);
+
+    /// <summary>No readable record: it is shown, and started or replaced only when the player says so.</summary>
+    public bool IsUnverified => Metadata is null;
 
     public bool IsBeta => Channel == ReleaseChannel.Beta;
 
@@ -53,6 +56,11 @@ public sealed class InstanceManager
         var result = new List<InstalledInstance>();
         foreach (var dir in Directory.EnumerateDirectories(modRoot))
         {
+            // Half-finished installs carry these suffixes until they are swapped into place.
+            var name = Path.GetFileName(dir);
+            if (name.Contains(".staging-") || name.Contains(".backup-") || name.Contains(".old-"))
+                continue;
+
             var exe = ExecutableLocator.Locate(dir, mod.LaunchExecutable);
             result.Add(new InstalledInstance(mod.Id, Path.GetFileName(dir), dir, exe, ReadMetadata(dir)));
         }
@@ -94,14 +102,15 @@ public sealed class InstanceManager
     {
         try
         {
-            if (latest is null)
+            if (latest is null || latest.IsUnverified)
                 return;
 
             var slotDir = _paths.InstanceDir(mod.Id, slot);
             if (PathsEqual(latest.Dir, slotDir))
                 return; // the latest install already has the fixed name
 
-            if (InstallOrchestrator.BelongsToAnotherChannel(slotDir, latest.Channel))
+            if (InstallOrchestrator.BelongsToAnotherChannel(slotDir, latest.Channel)
+                || (Directory.Exists(slotDir) && InstallRecord.Read(slotDir) is null))
                 return;
 
             if (Directory.Exists(slotDir))
@@ -214,19 +223,5 @@ public sealed class InstanceManager
         return SupportDirManager.Prepare(target, engineModId, source);
     }
 
-    internal static InstallMetadata? ReadMetadata(string instanceDir)
-    {
-        var path = Path.Combine(instanceDir, InstallOrchestrator.MetadataFileName);
-        if (!File.Exists(path))
-            return null;
-
-        try
-        {
-            return JsonSerializer.Deserialize<InstallMetadata>(File.ReadAllText(path));
-        }
-        catch
-        {
-            return null;
-        }
-    }
+    internal static InstallMetadata? ReadMetadata(string instanceDir) => InstallRecord.Read(instanceDir);
 }

@@ -5,6 +5,7 @@
     <Project Path="src/CameoUi/CameoUi.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/CameoIFV.App.Tests/CameoIFV.App.Tests.csproj" />
     <Project Path="tests/CameoIFV.Core.Tests/CameoIFV.Core.Tests.csproj" />
   </Folder>
 </Solution>

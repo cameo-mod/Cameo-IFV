@@ -29,6 +29,18 @@ public sealed class LauncherServices
     private readonly LauncherSettingsStore _settingsStore;
     private LauncherSettings _settings;
 
+    private readonly Action<string> _openFolder;
+    private readonly Action<InstalledInstance, ModDefinition>? _launch;
+    private readonly string? _sharedSupportDir;
+
+    public void Launch(InstalledInstance instance, ModDefinition mod)
+    {
+        if (_launch is not null)
+            _launch(instance, mod);
+        else
+            Instances.Launch(instance, mod);
+    }
+
     public ModCatalog Catalog { get; }
     public IReleaseProvider ReleaseProvider { get; }
     public InstallOrchestrator Installer { get; private set; }
@@ -46,8 +58,16 @@ public sealed class LauncherServices
 
     /// <param name="settingsDir">Where settings are kept; null is the normal per-user folder.</param>
     /// <param name="releaseProvider">Stands in for GitHub in tests and screenshots.</param>
-    public LauncherServices(string? settingsDir = null, IReleaseProvider? releaseProvider = null)
+    /// <param name="openFolder">Stands in for the file manager in tests.</param>
+    /// <param name="launch">Stands in for starting the game in tests.</param>
+    /// <param name="sharedSupportDir">Where first-time user data is copied from; null is OpenRA's own.</param>
+    public LauncherServices(string? settingsDir = null, IReleaseProvider? releaseProvider = null,
+        Action<string>? openFolder = null, Action<InstalledInstance, ModDefinition>? launch = null,
+        string? sharedSupportDir = null)
     {
+        _openFolder = openFolder ?? FolderOpener.Open;
+        _launch = launch;
+        _sharedSupportDir = sharedSupportDir;
         _http = new HttpClient { Timeout = TimeSpan.FromSeconds(100) };
         _http.DefaultRequestHeaders.Add("User-Agent", "Cameo-IFV/1.0");
 
@@ -188,8 +208,8 @@ public sealed class LauncherServices
     public string OpenProjectFolder(ModDefinition mod, ProjectFolderKind kind, string? version = null,
         ReleaseChannel channel = ReleaseChannel.Stable)
     {
-        var path = new ProjectFolders(Paths).Resolve(mod, kind, version, channel: channel);
-        FolderOpener.Open(path);
+        var path = new ProjectFolders(Paths).Resolve(mod, kind, version, _sharedSupportDir, channel);
+        _openFolder(path);
         return path;
     }
 

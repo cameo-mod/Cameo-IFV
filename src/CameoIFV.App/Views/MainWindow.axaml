@@ -99,6 +99,7 @@
                             </Border>
                         </StackPanel>
                         <TextBlock Text="not runnable" FontSize="11" Foreground="#c55" IsVisible="{Binding !IsRunnable}"/>
+                        <TextBlock Text="install information missing or damaged" FontSize="11" Foreground="#c55" IsVisible="{Binding IsUnverified}"/>
                     </StackPanel>
                 </DataTemplate>
             </ListBox.ItemTemplate>

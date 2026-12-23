@@ -83,7 +83,7 @@ public sealed class GitHubReleaseProvider : IReleaseProvider
                 if (!string.IsNullOrEmpty(filter.ZsyncSuffix))
                 {
                     var zsync = dto.Assets.FirstOrDefault(a =>
-                        a.Name.EndsWith(filter.ZsyncSuffix, StringComparison.OrdinalIgnoreCase));
+                        a.Name.Equals(asset.Name + ".zsync", StringComparison.OrdinalIgnoreCase));
                     if (zsync is not null)
                         zsyncUrl = new Uri(zsync.BrowserDownloadUrl);
                 }

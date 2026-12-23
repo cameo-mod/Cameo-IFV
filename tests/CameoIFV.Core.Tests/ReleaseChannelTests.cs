@@ -203,15 +203,72 @@ public class ReleaseChannelTests : IDisposable
     }
 
     [Fact]
-    public async Task AnInstall_NeverReplacesTheOtherChannelsFolder()
+    public async Task AnInstall_NeverGoesIntoTheOtherChannelsFolder()
     {
         var (orchestrator, manager, _) = Services();
-        await orchestrator.InstallAsync(Mod, Release("x+beta", ReleaseChannel.Stable), null, default);
 
         await Assert.ThrowsAsync<InvalidOperationException>(
-            () => orchestrator.InstallAsync(Mod, Release("x", ReleaseChannel.Beta), null, default));
+            () => orchestrator.InstallAsync(Mod, Release("x+beta", ReleaseChannel.Stable), null, default));
 
-        Assert.False(Assert.Single(manager.ListInstalled(Mod)).IsBeta);
+        Assert.Empty(manager.ListInstalled(Mod));
+    }
+
+    [Theory]
+    [InlineData(null)]                 // the file is missing
+    [InlineData("{ half a fi")]        // cut off
+    [InlineData("{}")]                 // says nothing
+    public async Task AnInstallWithNoReadableRecord_IsNeverStable_Replaced_OrDeleted(string? content)
+    {
+        var (orchestrator, manager, paths) = Services();
+        await orchestrator.InstallAsync(Mod, Release("beta-1", ReleaseChannel.Beta), null, default, singleInstance: true);
+        await orchestrator.InstallAsync(Mod, Release("playtest-1", ReleaseChannel.Stable), null, default);
+        foreach (var folder in new[] { "beta", "playtest-1" })
+        {
+            var record = Path.Combine(paths.InstanceDir("cameo", folder), InstallOrchestrator.MetadataFileName);
+            if (content is null) File.Delete(record);
+            else File.WriteAllText(record, content);
+        }
+
+        // The beta folder stays beta by its name, so Stable neither shows nor overwrites it.
+        Assert.DoesNotContain(manager.ListInstalled(Mod, ReleaseChannel.Stable), i => i.Tag == "beta");
+        Assert.True(Assert.Single(manager.ListInstalled(Mod, ReleaseChannel.Beta)).IsUnverified);
+
+        // A new stable install "in place" must not prune the unreadable one.
+        await orchestrator.InstallAsync(Mod, Release("playtest-2", ReleaseChannel.Stable), null, default, singleInstance: true);
+        Assert.True(Directory.Exists(paths.InstanceDir("cameo", "playtest-1")));
+
+        // And nothing is installed over one.
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => orchestrator.InstallAsync(Mod, Release("beta-2", ReleaseChannel.Beta), null, default, singleInstance: true));
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => orchestrator.InstallAsync(Mod, Release("playtest-1", ReleaseChannel.Stable), null, default));
+    }
+
+    [Fact]
+    public async Task TheRecord_IsInPlaceWithTheFolder()
+    {
+        var (orchestrator, _, paths) = Services();
+
+        var result = await orchestrator.InstallAsync(Mod, Release("beta-1", ReleaseChannel.Beta), null, default);
+
+        var record = InstallRecord.Read(result.InstanceDir);
+        Assert.Equal(("beta-1", ReleaseChannel.Beta), (record!.Tag, record.Channel));
+        Assert.StartsWith(result.InstanceDir, record.ExecutablePath);
+        Assert.Empty(Directory.GetDirectories(Path.Combine(paths.InstancesDir, "cameo"), "*.staging-*"));
+    }
+
+    [Theory]
+    [InlineData("sha256:")]
+    [InlineData("sha256:nothex")]
+    [InlineData("md5:abc")]
+    public async Task AStableReleaseWithABrokenChecksum_IsRefused(string digest)
+    {
+        var (orchestrator, manager, _) = Services();
+
+        await Assert.ThrowsAsync<InvalidDataException>(
+            () => orchestrator.InstallAsync(Mod, Release("playtest-1", ReleaseChannel.Stable, digest), null, default));
+
+        Assert.Empty(manager.ListInstalled(Mod));
     }
 
     private sealed class Pages(params string[] pages) : HttpMessageHandler
@@ -267,6 +324,22 @@ public class ReleaseChannelTests : IDisposable
 
         Assert.Equal(new[] { "beta-20261226" }, (await ListFrom(ReleaseChannel.Beta, page)).Tags);
         Assert.Equal(new[] { "playtest-20261220" }, (await ListFrom(ReleaseChannel.Stable, mistagged)).Tags);
+    }
+
+    [Fact]
+    public async Task OnlyTheZipsOwnZsyncFile_IsUsed()
+    {
+        const string listing = """
+            [{"tag_name":"playtest-1","published_at":"2026-12-01T00:00:00Z","prerelease":false,"draft":false,"assets":[
+              {"id":1,"name":"other-x64-winportable.zip.zsync","size":1,"browser_download_url":"https://example/wrong"},
+              {"id":2,"name":"CameoMod-playtest-1-x64-winportable.zip","size":1,"browser_download_url":"https://example/zip"},
+              {"id":3,"name":"CameoMod-playtest-1-x64-winportable.zip.zsync","size":1,"browser_download_url":"https://example/right"}]}]
+            """;
+
+        var provider = new GitHubReleaseProvider(new HttpClient(new Pages(listing)), new ETagStore(Path.Combine(_root, "etags.json")));
+        var found = await provider.ListAsync(ShippedCameo().Sources[0], "windows", default);
+
+        Assert.Equal("https://example/right", Assert.Single(found).ZsyncUrl!.ToString());
     }
 
     [Fact]

@@ -48,12 +48,34 @@ public sealed class InstallOrchestrator
     /// same tag on two channels never shares a folder.
     /// </summary>
     public static string VersionFolder(string tag, ReleaseChannel? channel)
-        => channel == ReleaseChannel.Beta ? tag + "+beta" : tag;
+        => channel == ReleaseChannel.Beta ? tag + BetaFolderSuffix : tag;
+
+    public const string BetaFolderSuffix = "+beta";
 
     /// <summary>Whether a folder has an install that the other side (beta or not) made.</summary>
     public static bool BelongsToAnotherChannel(string instanceDir, ReleaseChannel? channel)
-        => InstanceManager.ReadMetadata(instanceDir) is { } existing
-            && (existing.Channel == ReleaseChannel.Beta) != (channel == ReleaseChannel.Beta);
+    {
+        var beta = channel == ReleaseChannel.Beta;
+        if (InstallRecord.IsBetaFolder(instanceDir))
+            return !beta;
+
+        return InstallRecord.Read(instanceDir) is { } existing && (existing.Channel == ReleaseChannel.Beta) != beta;
+    }
+
+    /// <summary>
+    /// Why a release must not be installed over a folder, or null. An install whose information cannot
+    /// be read is left alone until the player deletes it.
+    /// </summary>
+    private static string? WhyNotReplace(string instanceDir, ReleaseChannel channel)
+    {
+        var name = Path.GetFileName(instanceDir);
+        if (BelongsToAnotherChannel(instanceDir, channel))
+            return $"the folder \"{name}\" is for the other channel.";
+
+        return Directory.Exists(instanceDir) && InstallRecord.Read(instanceDir) is null
+            ? $"the install in \"{name}\" has missing or damaged information. Delete it in the Installed list, then install again."
+            : null;
+    }
 
     private readonly LauncherPaths _paths;
     private readonly UpdatePlanner _planner;
@@ -76,15 +98,18 @@ public sealed class InstallOrchestrator
         _paths.EnsureBaseDirs();
 
         // Refuse before downloading anything, so nothing installed is touched.
+        if (!string.IsNullOrEmpty(release.AssetDigest) && Sha256Of(release.AssetDigest) is null)
+            throw new InvalidDataException(
+                $"{release.TagName} was not installed: the checksum GitHub lists for it is not a SHA-256.");
+
         if (release.Channel == ReleaseChannel.Beta && Sha256Of(release.AssetDigest) is null)
             throw new InvalidDataException(
                 $"{release.TagName} was not installed: GitHub lists no SHA-256 checksum for it, and a beta is only "
                 + "installed when its download can be checked. What you have installed was not changed.");
 
         var folder = singleInstance ? SlotFolder(release.Channel) : VersionFolder(release.TagName, release.Channel);
-        if (BelongsToAnotherChannel(_paths.InstanceDir(mod.Id, folder), release.Channel))
-            throw new InvalidOperationException(
-                $"{release.TagName} was not installed: the folder \"{folder}\" has a build from the other channel.");
+        if (WhyNotReplace(_paths.InstanceDir(mod.Id, folder), release.Channel) is { } reason)
+            throw new InvalidOperationException($"{release.TagName} was not installed: {reason}");
 
         var plan = _planner.PlanFor(mod.Id, release);
         var updater = _updaters.ForPlan(plan);
@@ -142,6 +167,11 @@ public sealed class InstallOrchestrator
             Extracted size: {FormatBytes(extractedSize)}
             Located executable: {stagedExe ?? "(none)"}
             """);
+            // The record of what this is goes in before the swap, so an install is never in place without it.
+            var exe = stagedExe is null
+                ? null
+                : Path.Combine(instanceDir, Path.GetRelativePath(stagingDir, stagedExe));
+            WriteMetadata(stagingDir, mod, release, exe, extractedSize);
             SwapIntoPlace(stagingDir, instanceDir);
 
             // 4. Promote the assembled zip to the seed slot for the next update's diff.
@@ -155,11 +185,6 @@ public sealed class InstallOrchestrator
             """);
             Directory.CreateDirectory(Path.GetDirectoryName(seed)!);
             File.Move(plan.OutputZipPath, seed, overwrite: true);
-
-            var exe = stagedExe is null
-                ? null
-                : Path.Combine(instanceDir, Path.GetRelativePath(stagingDir, stagedExe));
-            WriteMetadata(instanceDir, mod, release, exe, extractedSize);
 
             // Reclaim the old per-version folders, but ONLY once the new instance is proven usable:
             // the swap above succeeded, metadata is written, and the executable is present on disk.
@@ -199,6 +224,7 @@ public sealed class InstallOrchestrator
         return hex.Length == 64 && hex.All(Uri.IsHexDigit) ? hex : null;
     }
 
+    /// <summary>A missing digest is left unchecked here; a beta without one was refused earlier.</summary>
     private static void VerifyDigest(string zipPath, string? digest)
     {
         if (Sha256Of(digest) is not { } expected || !File.Exists(zipPath))
@@ -404,12 +430,8 @@ public sealed class InstallOrchestrator
                 if (PathsEqual(dir, keepDir))
                     continue;
 
-                // Only prune a folder we know is a finished install of ours.
-                if (!File.Exists(Path.Combine(dir, MetadataFileName)))
-                    continue;
-
-                var other = InstanceManager.ReadMetadata(dir)?.Channel;
-                if ((other == ReleaseChannel.Beta) != (channel == ReleaseChannel.Beta))
+                // Only prune a folder we know is a finished install of ours, and of this channel.
+                if (InstallRecord.Read(dir) is null || BelongsToAnotherChannel(dir, channel))
                     continue;
 
                 TryDeleteDir(dir);
