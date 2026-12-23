@@ -45,15 +45,16 @@ public class CatalogLoaderTests
         var cameo = catalog.Mods.Single(m => m.Id == "cameo");
         Assert.Equal("Cameo", cameo.DisplayName);
         Assert.Equal("CameoMod.exe", cameo.LaunchExecutable);
-        // Cameo has a single feed — there is no separate Cameo dev channel (only CA has stable+dev).
-        var cameoSource = Assert.Single(cameo.Sources);
-        Assert.Equal("cameo-mod/Cameo-mod", cameoSource.Repository);
-        Assert.Equal(ReleaseChannel.Stable, cameoSource.Channel);
+        // Stable comes first, so it is what a player gets until they pick Beta.
+        Assert.Equal(new[] { ReleaseChannel.Stable, ReleaseChannel.Beta }, cameo.Sources.Select(s => s.Channel));
+        Assert.All(cameo.Sources, s => Assert.Equal("cameo-mod/Cameo-mod", s.Repository));
+        Assert.Equal(new[] { ReleaseFilter.Published, ReleaseFilter.Prerelease }, cameo.Sources.Select(s => s.Releases));
 
         // Per-OS asset filter bound (the nested dictionary + suffixes).
         var win = cameo.Sources[0].Assets["windows"];
         Assert.Equal("-x64-winportable.zip", win.AssetSuffix);
         Assert.Equal("-x64-winportable.zip.zsync", win.ZsyncSuffix);
+        Assert.Equal("-x64-winportable-beta.zip", cameo.Sources[1].Assets["windows"].AssetSuffix);
 
         var crystallizedNexus = catalog.Mods.Single(m => m.Id == "crystallized-nexus");
         Assert.Equal("Crystallized Nexus", crystallizedNexus.DisplayName);

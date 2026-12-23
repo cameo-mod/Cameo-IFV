@@ -11,6 +11,7 @@ namespace CameoIFV.Core.Storage;
 ///   seeds/{modId}/{channel}.zip        most-recent downloaded zip, reused as the zsync seed
 ///   instances/{modId}/{tag}/           extracted, runnable install for one version
 ///   support/{modId}/                   isolated OpenRA support dir, shared across that project's versions
+///   support/{modId}-beta/              the same for beta builds
 ///   downloads/                         scratch for in-flight zips before extraction
 /// </summary>
 public sealed class LauncherPaths
@@ -47,6 +48,13 @@ public sealed class LauncherPaths
     /// </summary>
     public string SupportDir(string modId)
         => Path.Combine(Root, "support", modId);
+
+    /// <summary>
+    /// The support dir for builds of one channel. Beta builds get their own, so a test build cannot
+    /// damage the settings, career file or saves the stable game uses.
+    /// </summary>
+    public string SupportDir(string modId, ReleaseChannel channel)
+        => SupportDir(channel == ReleaseChannel.Beta ? modId + "-beta" : modId);
 
     public void EnsureBaseDirs()
     {

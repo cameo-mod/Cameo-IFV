@@ -36,13 +36,22 @@ public sealed class LauncherSelfUpdater
     public async Task<string> ApplyAsync(
         LauncherUpdate update, SelfUpdateContext ctx, IProgress<UpdateProgress>? progress, CancellationToken cancellationToken)
     {
+        var zipPath = await DownloadAsync(update, ctx, progress, cancellationToken);
+        return Install(zipPath, ctx);
+    }
+
+    /// <summary>
+    /// The first half of <see cref="ApplyAsync"/>: fetches and checks the package without touching the
+    /// running app, so an app that is busy can swap it in later. Returns the package's path.
+    /// </summary>
+    public async Task<string> DownloadAsync(
+        LauncherUpdate update, SelfUpdateContext ctx, IProgress<UpdateProgress>? progress, CancellationToken cancellationToken)
+    {
         // Fail before touching anything if we can't write here (e.g. installed under Program Files).
         EnsureWritable(ctx.InstallDir);
 
         Directory.CreateDirectory(ctx.DownloadsDir);
         var zipPath = Path.Combine(ctx.DownloadsDir, "launcher-update.part");
-        var stagingDir = Path.Combine(ctx.DownloadsDir, "launcher-staging-" + Guid.NewGuid().ToString("N"));
-
         try
         {
             var plan = new UpdatePlan
@@ -54,7 +63,21 @@ public sealed class LauncherSelfUpdater
             await _downloader.UpdateAsync(plan, progress, cancellationToken);
 
             VerifyArchiveContains(zipPath, ctx.ExecutableName);
+            return zipPath;
+        }
+        catch
+        {
+            TryDelete(zipPath);
+            throw;
+        }
+    }
 
+    /// <summary>Swaps a downloaded package into place and returns the new executable.</summary>
+    public string Install(string zipPath, SelfUpdateContext ctx)
+    {
+        var stagingDir = Path.Combine(ctx.DownloadsDir, "launcher-staging-" + Guid.NewGuid().ToString("N"));
+        try
+        {
             TryDeleteDir(stagingDir);
             Directory.CreateDirectory(stagingDir);
             ZipFile.ExtractToDirectory(zipPath, stagingDir);
@@ -134,7 +157,7 @@ public sealed class LauncherSelfUpdater
         catch (Exception ex)
         {
             throw new UnauthorizedAccessException(
-                $"Cannot update in place: '{dir}' is not writable ({ex.Message}). Move Cameo-IFV to a "
+                $"Cannot update in place: '{dir}' is not writable ({ex.Message}). Move the app to a "
                 + "writable folder (e.g. out of Program Files) or download the new version manually.", ex);
         }
     }

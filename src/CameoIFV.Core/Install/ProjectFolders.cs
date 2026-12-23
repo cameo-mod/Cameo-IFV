@@ -34,13 +34,14 @@ public sealed class ProjectFolders
     /// deep-linked subfolder is returned; otherwise the per-mod parent is returned so the player
     /// still lands on something (e.g. their migrated history) rather than an empty or missing folder.
     /// </summary>
-    public string Resolve(ModDefinition mod, ProjectFolderKind kind, string? version = null, string? sharedSupportDir = null)
+    public string Resolve(ModDefinition mod, ProjectFolderKind kind, string? version = null, string? sharedSupportDir = null,
+        ReleaseChannel channel = ReleaseChannel.Stable)
     {
         var engineModId = mod.EngineModId ?? mod.Id;
 
         // Prepare BEFORE creating the leaf folder: the migration only copies a subtree when its
         // destination is absent, so pre-creating it here would otherwise suppress the seed copy.
-        var support = SupportDirManager.Prepare(_paths.SupportDir(mod.Id), engineModId, sharedSupportDir);
+        var support = InstanceManager.PrepareSupportDir(_paths, mod.Id, engineModId, channel, sharedSupportDir);
 
         var parent = kind switch
         {

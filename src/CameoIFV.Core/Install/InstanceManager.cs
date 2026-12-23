@@ -9,6 +9,10 @@ public sealed record InstalledInstance(string ModId, string Tag, string Dir, str
 {
     public bool IsRunnable => ExecutablePath is not null && File.Exists(ExecutablePath);
 
+    public ReleaseChannel Channel => Metadata?.Channel ?? ReleaseChannel.Stable;
+
+    public bool IsBeta => Channel == ReleaseChannel.Beta;
+
     /// <summary>
     /// The label to show the user. <see cref="Tag"/> is the on-disk folder name; in "update in place"
     /// mode that's the fixed "main", so show <c>Main (real-version)</c> — surfacing both the mode and
@@ -21,6 +25,9 @@ public sealed record InstalledInstance(string ModId, string Tag, string Dir, str
             var version = Metadata?.Tag;
             if (string.Equals(Tag, InstallOrchestrator.SingleInstanceFolder, StringComparison.OrdinalIgnoreCase))
                 return string.IsNullOrWhiteSpace(version) ? "Main" : $"Main ({version})";
+
+            if (string.Equals(Tag, InstallOrchestrator.BetaInstanceFolder, StringComparison.OrdinalIgnoreCase))
+                return string.IsNullOrWhiteSpace(version) ? "Beta" : $"Beta ({version})";
 
             return version ?? Tag;
         }
@@ -72,28 +79,34 @@ public sealed class InstanceManager
     /// </summary>
     public void PromoteToSingleInstance(ModDefinition mod)
     {
+        var installed = ListInstalled(mod);
+        Promote(mod, installed.FirstOrDefault(i => !i.IsBeta), InstallOrchestrator.SingleInstanceFolder);
+        Promote(mod, installed.FirstOrDefault(i => i.IsBeta), InstallOrchestrator.BetaInstanceFolder);
+    }
+
+    private void Promote(ModDefinition mod, InstalledInstance? latest, string slot)
+    {
         try
         {
-            var latest = ListInstalled(mod).FirstOrDefault();
             if (latest is null)
                 return;
 
-            var mainDir = _paths.InstanceDir(mod.Id, InstallOrchestrator.SingleInstanceFolder);
-            if (PathsEqual(latest.Dir, mainDir))
-                return; // the latest install is already "main"
+            var slotDir = _paths.InstanceDir(mod.Id, slot);
+            if (PathsEqual(latest.Dir, slotDir))
+                return; // the latest install already has the fixed name
 
-            if (Directory.Exists(mainDir))
+            if (Directory.Exists(slotDir))
             {
-                // An older "main" is superseded by the newer latest; swap it out with a rollback.
-                var backup = mainDir + ".old-" + Guid.NewGuid().ToString("N");
-                Directory.Move(mainDir, backup);
-                try { Directory.Move(latest.Dir, mainDir); }
-                catch { Directory.Move(backup, mainDir); throw; }
+                // An older one is superseded by the newer latest; swap it out with a rollback.
+                var backup = slotDir + ".old-" + Guid.NewGuid().ToString("N");
+                Directory.Move(slotDir, backup);
+                try { Directory.Move(latest.Dir, slotDir); }
+                catch { Directory.Move(backup, slotDir); throw; }
                 TryDeleteDir(backup);
             }
             else
             {
-                Directory.Move(latest.Dir, mainDir);
+                Directory.Move(latest.Dir, slotDir);
             }
         }
         catch { /* best effort: leave the instance under its current name on any failure */ }
@@ -101,29 +114,35 @@ public sealed class InstanceManager
 
     /// <summary>
     /// Reverses <see cref="PromoteToSingleInstance"/> when "update in place" is turned back off:
-    /// renames the "main" folder back to its real version (from the metadata) so the list shows the
-    /// version again and no stale "main" lingers. Skipped when the version is unknown or a folder for
-    /// that version already exists.
+    /// renames the "main" and "beta" folders back to their real versions (from the metadata) so the list
+    /// shows the version again and no stale fixed folder lingers. Skipped when the version is unknown or
+    /// a folder for that version already exists.
     /// </summary>
     public void DemoteFromSingleInstance(ModDefinition mod)
     {
+        Demote(mod, InstallOrchestrator.SingleInstanceFolder);
+        Demote(mod, InstallOrchestrator.BetaInstanceFolder);
+    }
+
+    private void Demote(ModDefinition mod, string slot)
+    {
         try
         {
-            var mainDir = _paths.InstanceDir(mod.Id, InstallOrchestrator.SingleInstanceFolder);
-            if (!Directory.Exists(mainDir))
+            var slotDir = _paths.InstanceDir(mod.Id, slot);
+            if (!Directory.Exists(slotDir))
                 return;
 
-            var version = ReadMetadata(mainDir)?.Tag;
+            var version = ReadMetadata(slotDir)?.Tag;
             if (string.IsNullOrWhiteSpace(version))
                 return;
 
             var versionDir = _paths.InstanceDir(mod.Id, version);
-            if (PathsEqual(versionDir, mainDir) || Directory.Exists(versionDir))
+            if (PathsEqual(versionDir, slotDir) || Directory.Exists(versionDir))
                 return;
 
-            Directory.Move(mainDir, versionDir);
+            Directory.Move(slotDir, versionDir);
         }
-        catch { /* best effort: leave it as "main" on any failure */ }
+        catch { /* best effort: leave it under the fixed name on any failure */ }
     }
 
     private static bool PathsEqual(string a, string b)
@@ -146,7 +165,7 @@ public sealed class InstanceManager
         // Isolate this project's user data in its own support dir (shared across the project's
         // versions), seeding it from the shared %AppData%\OpenRA on first launch.
         var engineModId = mod.EngineModId ?? mod.Id;
-        var supportDir = SupportDirManager.Prepare(_paths.SupportDir(mod.Id), engineModId);
+        var supportDir = PrepareSupportDir(_paths, mod.Id, engineModId, instance.Channel);
 
         // Carry the player's custom maps forward from the version they last played: OpenRA reads maps
         // from a per-version folder, so without this an update hides them until moved by hand.
@@ -172,7 +191,20 @@ public sealed class InstanceManager
                ?? throw new InvalidOperationException($"Failed to start {instance.ExecutablePath}.");
     }
 
-    private static InstallMetadata? ReadMetadata(string instanceDir)
+    /// <summary>
+    /// Prepares the support dir a channel runs with. A beta copy is seeded from the stable one, when
+    /// the player has one, so their settings and maps come along.
+    /// </summary>
+    public static string PrepareSupportDir(LauncherPaths paths, string modId, string engineModId,
+        ReleaseChannel channel, string? sharedSupportDir = null)
+    {
+        var target = paths.SupportDir(modId, channel);
+        var stable = paths.SupportDir(modId);
+        var source = channel == ReleaseChannel.Beta && Directory.Exists(stable) ? stable : sharedSupportDir;
+        return SupportDirManager.Prepare(target, engineModId, source);
+    }
+
+    internal static InstallMetadata? ReadMetadata(string instanceDir)
     {
         var path = Path.Combine(instanceDir, InstallOrchestrator.MetadataFileName);
         if (!File.Exists(path))

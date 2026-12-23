@@ -18,6 +18,7 @@ public sealed class GitHubAssetDto
     [JsonPropertyName("id")] public long Id { get; set; }
     [JsonPropertyName("name")] public string Name { get; set; } = string.Empty;
     [JsonPropertyName("size")] public long Size { get; set; }
+    [JsonPropertyName("digest")] public string? Digest { get; set; }
     [JsonPropertyName("updated_at")] public DateTimeOffset UpdatedAt { get; set; }
     [JsonPropertyName("browser_download_url")] public string BrowserDownloadUrl { get; set; } = string.Empty;
 }

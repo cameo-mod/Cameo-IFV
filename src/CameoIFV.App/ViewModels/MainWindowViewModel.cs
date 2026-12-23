@@ -41,6 +41,9 @@ public partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty] private bool _isLauncherUpdateAvailable;
     [ObservableProperty] private string _launcherUpdateBanner = string.Empty;
     [ObservableProperty] private bool _singleInstanceMode;
+    [ObservableProperty] private bool _isBetaChannel;
+    [ObservableProperty] private bool _hasNoReleases;
+    [ObservableProperty] private string _emptyReleasesText = string.Empty;
     private LauncherUpdate? _pendingLauncherUpdate;
 
     private readonly ConfirmationGate _deleteConfirmation = new(TimeSpan.FromSeconds(5));
@@ -133,6 +136,12 @@ public partial class MainWindowViewModel : ViewModelBase
         if (SelectedMod is not null && value is not null)
             _services.SetSelectedFeed(SelectedMod, value.Source);
 
+        // Never leave one channel's builds listed under another's name while the new list loads.
+        AvailableReleases.Clear();
+        SelectedRelease = null;
+        HasNoReleases = false;
+        IsBetaChannel = value?.Source.Channel == ReleaseChannel.Beta;
+
         NotifyCommandStatesChanged();
         _ = RefreshReleasesAsync();
     }
@@ -171,14 +180,20 @@ public partial class MainWindowViewModel : ViewModelBase
         if (SelectedMod is null || SelectedChannel is null || IsBusy)
             return;
 
+        var mod = SelectedMod;
+        var channel = SelectedChannel;
         IsBusy = true;
-        Status = $"Checking {SelectedChannel.Label}…";
-        AppendSessionLog($"Refreshing releases for {SelectedMod.DisplayName} / {SelectedChannel.Label}.");
+        HasNoReleases = false;
+        Status = $"Checking {channel.Label}…";
+        AppendSessionLog($"Refreshing releases for {mod.DisplayName} / {channel.Label}.");
         try
         {
             AvailableReleases.Clear();
             // Show exactly the selected feed (e.g. CA dev = darkademic/CAmod), correctly labelled.
-            var releases = await _services.ReleaseProvider.ListAsync(SelectedChannel.Source, _services.Platform, CancellationToken.None);
+            var releases = await _services.ReleaseProvider.ListAsync(channel.Source, _services.Platform, CancellationToken.None);
+            if (channel != SelectedChannel)
+                return; // switched while we were asking; the finally block asks again
+
             foreach (var r in releases)
                 AvailableReleases.Add(r);
 
@@ -186,6 +201,10 @@ public partial class MainWindowViewModel : ViewModelBase
             Status = AvailableReleases.Count > 0
                 ? $"{AvailableReleases.Count} release(s) available."
                 : "No releases found.";
+            HasNoReleases = AvailableReleases.Count == 0;
+            EmptyReleasesText = channel.Source.Channel == ReleaseChannel.Beta
+                ? "No beta build has been published yet."
+                : "No releases found. GitHub may be unreachable.";
             AppendSessionLog(Status);
         }
         catch (Exception ex)
@@ -196,6 +215,8 @@ public partial class MainWindowViewModel : ViewModelBase
         finally
         {
             IsBusy = false;
+            if (channel != SelectedChannel)
+                _ = RefreshReleasesAsync();
         }
     }
 
@@ -356,7 +377,9 @@ public partial class MainWindowViewModel : ViewModelBase
 
         try
         {
-            var path = _services.OpenProjectFolder(SelectedMod, kind, version);
+            // Beta builds keep their own data, so open the folder of what is selected.
+            var channel = SelectedInstance?.Channel ?? SelectedChannel?.Source.Channel ?? ReleaseChannel.Stable;
+            var path = _services.OpenProjectFolder(SelectedMod, kind, version, channel);
             Status = $"Opened {label} folder.";
             AppendSessionLog($"Opened {label} folder: {path}");
         }

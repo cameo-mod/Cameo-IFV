@@ -9,10 +9,22 @@
         {
           "channel": "Stable",
           "repository": "cameo-mod/Cameo-mod",
+          "releases": "Published",
           "assets": {
             "windows": {
               "assetSuffix": "-x64-winportable.zip",
               "zsyncSuffix": "-x64-winportable.zip.zsync"
+            }
+          }
+        },
+        {
+          "channel": "Beta",
+          "repository": "cameo-mod/Cameo-mod",
+          "releases": "Prerelease",
+          "assets": {
+            "windows": {
+              "assetSuffix": "-x64-winportable-beta.zip",
+              "zsyncSuffix": "-x64-winportable-beta.zip.zsync"
             }
           }
         }

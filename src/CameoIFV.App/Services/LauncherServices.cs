@@ -44,19 +44,21 @@ public sealed class LauncherServices
         : OperatingSystem.IsMacOS() ? "macos"
         : "unknown";
 
-    public LauncherServices()
+    /// <param name="settingsDir">Where settings are kept; null is the normal per-user folder.</param>
+    /// <param name="releaseProvider">Stands in for GitHub in tests and screenshots.</param>
+    public LauncherServices(string? settingsDir = null, IReleaseProvider? releaseProvider = null)
     {
         _http = new HttpClient { Timeout = TimeSpan.FromSeconds(100) };
         _http.DefaultRequestHeaders.Add("User-Agent", "Cameo-IFV/1.0");
 
-        _settingsStore = new LauncherSettingsStore();
+        _settingsStore = new LauncherSettingsStore(settingsDir);
         _settings = _settingsStore.Load();
         Paths = new LauncherPaths(_settingsStore.ResolveLibraryRoot(_settings), _settingsStore.SettingsDir);
         LastCleanupResult = LibraryCleanup.CleanInterruptedInstalls(Paths);
         SetKnownLibraryRoots(_settingsStore.ResolveKnownLibraryRoots(_settings));
 
         Catalog = LoadCatalog();
-        ReleaseProvider = new GitHubReleaseProvider(_http, new ETagStore(Paths.ETagCacheFile));
+        ReleaseProvider = releaseProvider ?? new GitHubReleaseProvider(_http, new ETagStore(Paths.ETagCacheFile));
 
         _factory = new UpdaterFactory(_http);
         (Installer, Instances) = CreateInstallServices(Paths);
@@ -183,9 +185,10 @@ public sealed class LauncherServices
     /// <paramref name="version"/> is given, version-namespaced folders deep-link to that install's
     /// subfolder if it exists.
     /// </summary>
-    public string OpenProjectFolder(ModDefinition mod, ProjectFolderKind kind, string? version = null)
+    public string OpenProjectFolder(ModDefinition mod, ProjectFolderKind kind, string? version = null,
+        ReleaseChannel channel = ReleaseChannel.Stable)
     {
-        var path = new ProjectFolders(Paths).Resolve(mod, kind, version);
+        var path = new ProjectFolders(Paths).Resolve(mod, kind, version, channel: channel);
         FolderOpener.Open(path);
         return path;
     }

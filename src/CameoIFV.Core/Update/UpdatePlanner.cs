@@ -17,6 +17,10 @@ public sealed class UpdatePlanner
     public UpdatePlan PlanFor(string modId, ResolvedRelease release)
     {
         var seed = _paths.SeedZip(modId, release.Channel);
+        // A first beta download can patch from the stable zip: consecutive builds share most files.
+        if (release.Channel == ReleaseChannel.Beta && !File.Exists(seed))
+            seed = _paths.SeedZip(modId, ReleaseChannel.Stable);
+
         var hasSeed = File.Exists(seed);
 
         // Assemble into a distinct temp file — never the seed path, or zsync would truncate the very

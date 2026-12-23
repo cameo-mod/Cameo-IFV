@@ -12,6 +12,21 @@ Name inspired by RA2 Allied IFV.
 <img width="902" height="692" alt="image" src="https://github.com/user-attachments/assets/1f12da20-82d9-429a-bef3-f887ad1af3a0" />
 
 
+## Stable and Beta
+
+Cameo has two channels. **Stable** (the default) lists the mod's full releases. **Beta** lists its
+prereleases whose Windows zip is named `...-x64-winportable-beta.zip`. A beta build installs beside
+the stable one and runs with its own copy of settings, replays and career, so testing it cannot damage
+the stable game. Online, players can join only a server running the same build.
+
+Publishing a beta: tag it `beta-YYYYMMDD`, mark the release as a prerelease, and use the `-beta.zip`
+name. The name matters because launchers up to 2.3.1 list prereleases as ordinary builds.
+
+## Dedicated server
+
+To host a Cameo server, get [Cameo-MCV](https://github.com/cameo-mod/Cameo-MCV). It builds on this
+repository's download and update code.
+
 ## Why this exists
 
 The previous `cameo-launcher` re-downloaded the entire `-x64-winportable.zip` (hundreds of
@@ -28,7 +43,7 @@ Cameo-IFV fixes that and generalises the launcher so any OpenRA mod is just a co
   assumptions; platform is a key into a per-OS asset filter, so Linux/macOS is a later config flip.
 - **Multi-mod by config.** A mod is data: an id, a display name, and one or more release sources
   (repo + channel + per-OS asset filter). See [config/catalog.default.json](config/catalog.default.json).
-  - Cameo: a single feed at `cameo-mod/Cameo-mod` (no separate dev channel).
+  - Cameo: Stable and Beta, both read from `cameo-mod/Cameo-mod` (see above).
   - Crystallized Nexus: prereleases from `DoGyAUT/crystallized-nexus`, using full-download fallback.
   - Combined Arms: stable at `Inq8/CAmod`, dev at `darkademic/CAmod`.
   - You Must Construct Additional: stable at `patrickwieth/YMCA`.

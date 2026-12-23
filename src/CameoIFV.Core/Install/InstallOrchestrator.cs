@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Security.Cryptography;
 using System.Text.Json;
 using CameoIFV.Core.Github;
 using CameoIFV.Core.Model;
@@ -34,6 +35,13 @@ public sealed class InstallOrchestrator
 
     /// <summary>Fixed instance folder used in "update in place" mode (see <see cref="LauncherSettings.MultiInstanceModIds"/>).</summary>
     public const string SingleInstanceFolder = "main";
+
+    /// <summary>The fixed folder for a beta build in "update in place" mode, beside <see cref="SingleInstanceFolder"/>.</summary>
+    public const string BetaInstanceFolder = "beta";
+
+    /// <summary>The fixed "update in place" folder a channel installs into.</summary>
+    public static string SlotFolder(ReleaseChannel? channel)
+        => channel == ReleaseChannel.Beta ? BetaInstanceFolder : SingleInstanceFolder;
 
     private readonly LauncherPaths _paths;
     private readonly UpdatePlanner _planner;
@@ -75,7 +83,7 @@ public sealed class InstallOrchestrator
 
         // In "update in place" mode every release lands in one fixed folder, which SwapIntoPlace then
         // overwrites — giving a stable executable path. The real version still lives in the metadata.
-        var instanceFolder = singleInstance ? SingleInstanceFolder : release.TagName;
+        var instanceFolder = singleInstance ? SlotFolder(release.Channel) : release.TagName;
         var instanceDir = _paths.InstanceDir(mod.Id, instanceFolder);
         var stagingDir = instanceDir + ".staging-" + Guid.NewGuid().ToString("N");
 
@@ -88,6 +96,7 @@ public sealed class InstallOrchestrator
             Target archive: {plan.OutputZipPath}
             Archive size on disk: {FormatBytes(archiveSize)}
             """);
+            VerifyDigest(plan.OutputZipPath, release.AssetDigest);
             VerifyZip(plan.OutputZipPath);
 
             // 3. Extract into a staging directory, then swap into place only after extraction succeeds.
@@ -134,7 +143,7 @@ public sealed class InstallOrchestrator
             // the swap above succeeded, metadata is written, and the executable is present on disk.
             // If the new install has no runnable exe we keep the old versions as a fallback.
             if (singleInstance && exe is not null && File.Exists(exe))
-                PruneOtherInstances(mod.Id, instanceDir);
+                PruneOtherInstances(mod.Id, instanceDir, release.Channel);
 
             ReportDetail(progress, InstallPhase.Done, updater.Mode, $"""
             Install completed.
@@ -155,6 +164,18 @@ public sealed class InstallOrchestrator
             TryDeleteDir(stagingDir);
             throw;
         }
+    }
+
+    private static void VerifyDigest(string zipPath, string? digest)
+    {
+        const string prefix = "sha256:";
+        if (digest is null || !digest.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || !File.Exists(zipPath))
+            return;
+
+        using var stream = File.OpenRead(zipPath);
+        var actual = Convert.ToHexString(SHA256.HashData(stream));
+        if (!actual.Equals(digest[prefix.Length..], StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Downloaded archive does not match the SHA256 checksum GitHub lists for it.");
     }
 
     private static void VerifyZip(string zipPath)
@@ -335,8 +356,9 @@ public sealed class InstallOrchestrator
     /// than the one just installed, so an in-flight <c>.staging-</c>/<c>.backup-</c> dir is never touched.
     /// Operates purely under <c>instances/{modId}/</c>; user maps/replays/saves live in the separate
     /// support dir and are never affected. Best-effort: a failed delete must not fail a good install.
+    /// A beta install only ever replaces other beta installs, and a stable one never touches beta.
     /// </summary>
-    private void PruneOtherInstances(string modId, string keepDir)
+    private void PruneOtherInstances(string modId, string keepDir, ReleaseChannel channel)
     {
         try
         {
@@ -351,6 +373,10 @@ public sealed class InstallOrchestrator
 
                 // Only prune a folder we know is a finished install of ours.
                 if (!File.Exists(Path.Combine(dir, MetadataFileName)))
+                    continue;
+
+                var other = InstanceManager.ReadMetadata(dir)?.Channel;
+                if ((other == ReleaseChannel.Beta) != (channel == ReleaseChannel.Beta))
                     continue;
 
                 TryDeleteDir(dir);

@@ -28,5 +28,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\CameoIFV.Core\CameoIFV.Core.csproj" />
+    <ProjectReference Include="..\CameoUi\CameoUi.csproj" />
   </ItemGroup>
 </Project>

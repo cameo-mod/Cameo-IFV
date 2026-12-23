@@ -8,5 +8,8 @@ namespace CameoIFV.App.ViewModels;
 /// </summary>
 public sealed record ChannelOption(ReleaseSource Source)
 {
-    public string Label => $"{Source.Channel} ({Source.Repository})";
+    public string Label => Source.Channel.ToString();
+
+    /// <summary>Which repository the channel reads, shown as a tooltip.</summary>
+    public string Repository => Source.Repository;
 }

@@ -47,6 +47,22 @@ public enum ReleaseChannel
 {
     Stable,
     Dev,
+
+    /// <summary>A test build offered next to stable. Installs, and keeps user data, apart from it.</summary>
+    Beta,
+}
+
+/// <summary>Which of a repository's releases a source lists, by GitHub's prerelease flag.</summary>
+public enum ReleaseFilter
+{
+    /// <summary>Everything that is not a draft (projects that ship only prereleases need this).</summary>
+    All,
+
+    /// <summary>Full releases only.</summary>
+    Published,
+
+    /// <summary>Prereleases only.</summary>
+    Prerelease,
 }
 
 /// <summary>
@@ -59,6 +75,9 @@ public sealed class ReleaseSource
 
     /// <summary>GitHub "owner/repo", e.g. "cameo-mod/Cameo-mod" or "Inq8/CAmod".</summary>
     public string Repository { get; set; } = string.Empty;
+
+    /// <summary>Which releases of the repository belong to this channel.</summary>
+    public ReleaseFilter Releases { get; set; } = ReleaseFilter.All;
 
     /// <summary>
     /// Per-OS asset selection. Windows-first today, but the core stays OS-agnostic:

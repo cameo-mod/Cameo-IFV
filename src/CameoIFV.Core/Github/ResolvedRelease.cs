@@ -18,6 +18,9 @@ public sealed class ResolvedRelease
     public required string AssetName { get; init; }
     public required long AssetSize { get; init; }
 
+    /// <summary>GitHub's checksum of the asset, "sha256:&lt;hex&gt;", when it publishes one.</summary>
+    public string? AssetDigest { get; init; }
+
     /// <summary>Identity used to detect in-place asset replacement (relevant for the CA mirror).</summary>
     public required long AssetId { get; init; }
     public required DateTimeOffset AssetUpdatedAt { get; init; }

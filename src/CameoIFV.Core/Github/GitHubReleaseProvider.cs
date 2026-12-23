@@ -52,6 +52,10 @@ public sealed class GitHubReleaseProvider : IReleaseProvider
             if (dto.Draft)
                 continue;
 
+            if ((source.Releases == ReleaseFilter.Published && dto.Prerelease)
+                || (source.Releases == ReleaseFilter.Prerelease && !dto.Prerelease))
+                continue;
+
             var asset = dto.Assets.FirstOrDefault(a =>
                 a.Name.EndsWith(filter.AssetSuffix, StringComparison.OrdinalIgnoreCase));
             if (asset is null)
@@ -77,6 +81,7 @@ public sealed class GitHubReleaseProvider : IReleaseProvider
                 AssetName = asset.Name,
                 AssetSize = asset.Size,
                 AssetId = asset.Id,
+                AssetDigest = asset.Digest,
                 AssetUpdatedAt = asset.UpdatedAt,
                 ZsyncUrl = zsyncUrl,
             });

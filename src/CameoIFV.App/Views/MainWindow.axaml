@@ -10,7 +10,7 @@
         x:Class="CameoIFV.App.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
         Icon="/Assets/cameo-ifv.ico"
-        Width="900" Height="660"
+        Width="940" Height="720" MinWidth="820" MinHeight="620"
         WindowStartupLocation="CenterScreen"
         Title="{Binding WindowTitle}">
 
@@ -18,59 +18,11 @@
         <vm:MainWindowViewModel/>
     </Design.DataContext>
 
-    <Window.Styles>
-        <!-- Accent buttons. We recolor the templated ContentPresenter for the resting, hover and
-             pressed states; the disabled state is left to the theme so disabled buttons still gray out.
-             The :not(:disabled) guard keeps the resting colour from leaking onto a disabled button. -->
-
-        <!-- Refresh: teal -->
-        <Style Selector="Button.teal:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="#1F8A8A"/>
-            <Setter Property="Foreground" Value="White"/>
-        </Style>
-        <Style Selector="Button.teal:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="#26A3A3"/>
-            <Setter Property="Foreground" Value="White"/>
-        </Style>
-        <Style Selector="Button.teal:pressed /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="#176E6E"/>
-            <Setter Property="Foreground" Value="White"/>
-        </Style>
-
-        <!-- Play: dark green -->
-        <Style Selector="Button.play:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="#1B6E2E"/>
-            <Setter Property="Foreground" Value="White"/>
-        </Style>
-        <Style Selector="Button.play:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="#228539"/>
-            <Setter Property="Foreground" Value="White"/>
-        </Style>
-        <Style Selector="Button.play:pressed /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="#155724"/>
-            <Setter Property="Foreground" Value="White"/>
-        </Style>
-
-        <!-- Delete: red -->
-        <Style Selector="Button.danger:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="#B33A3A"/>
-            <Setter Property="Foreground" Value="White"/>
-        </Style>
-        <Style Selector="Button.danger:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="#C94A4A"/>
-            <Setter Property="Foreground" Value="White"/>
-        </Style>
-        <Style Selector="Button.danger:pressed /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="#8F2E2E"/>
-            <Setter Property="Foreground" Value="White"/>
-        </Style>
-    </Window.Styles>
-
     <DockPanel>
 
     <!-- Launcher self-update banner (shown only when a newer release is available) -->
     <Border DockPanel.Dock="Top" IsVisible="{Binding IsLauncherUpdateAvailable}"
-            Background="#2D4A22" Padding="12,8">
+            Background="#2D4A22" Padding="12,8" CornerRadius="0">
         <Grid ColumnDefinitions="*,Auto,Auto">
             <TextBlock Grid.Column="0" Text="{Binding LauncherUpdateBanner}" VerticalAlignment="Center" TextWrapping="Wrap"/>
             <Button Grid.Column="1" Content="Update &amp; restart" Command="{Binding ApplyLauncherUpdateCommand}" Margin="8,0,0,0"/>
@@ -78,7 +30,7 @@
         </Grid>
     </Border>
 
-    <Grid Margin="16" RowDefinitions="Auto,Auto,Auto,*,Auto,Auto,Auto" ColumnDefinitions="*,16,*">
+    <Grid Margin="16" RowDefinitions="Auto,Auto,Auto,Auto,*,Auto,Auto,Auto" ColumnDefinitions="*,16,*">
 
         <!-- Mod picker -->
         <StackPanel Grid.Row="0" Grid.Column="0" Grid.ColumnSpan="3" Orientation="Horizontal" Spacing="8">
@@ -90,15 +42,15 @@
                     </DataTemplate>
                 </ComboBox.ItemTemplate>
             </ComboBox>
-            <TextBlock Text="Channel" VerticalAlignment="Center"/>
-            <ComboBox MinWidth="240" ItemsSource="{Binding Channels}" SelectedItem="{Binding SelectedChannel}">
-                <ComboBox.ItemTemplate>
+            <TextBlock Text="Channel" VerticalAlignment="Center" Margin="16,0,0,0"/>
+            <ListBox Classes="segmented" ItemsSource="{Binding Channels}" SelectedItem="{Binding SelectedChannel}">
+                <ListBox.ItemTemplate>
                     <DataTemplate x:DataType="vm:ChannelOption">
-                        <TextBlock Text="{Binding Label}"/>
+                        <TextBlock Text="{Binding Label}" ToolTip.Tip="{Binding Repository}"/>
                     </DataTemplate>
-                </ComboBox.ItemTemplate>
-            </ComboBox>
-            <Button Content="Refresh" Classes="teal" Command="{Binding RefreshReleasesCommand}"/>
+                </ListBox.ItemTemplate>
+            </ListBox>
+            <Button Content="Refresh" Command="{Binding RefreshReleasesCommand}" VerticalAlignment="Center"/>
         </StackPanel>
 
         <!-- Library location -->
@@ -109,12 +61,16 @@
             <Button Grid.Column="3" Content="{Binding RemoveLibraryButtonText}" Command="{Binding RemoveLibraryCommand}"/>
         </Grid>
 
+        <Border Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="3" Classes="betaStrip" Margin="0,10,0,0" IsVisible="{Binding IsBetaChannel}">
+            <TextBlock TextWrapping="Wrap" Text="Beta is a test build. It installs next to your stable game and uses its own copy of settings, replays and career. Online you can only play with others on Beta."/>
+        </Border>
+
         <!-- Column headers -->
-        <TextBlock Grid.Row="2" Grid.Column="0" Margin="0,12,0,4" FontWeight="Bold" Text="Available"/>
-        <TextBlock Grid.Row="2" Grid.Column="2" Margin="0,12,0,4" FontWeight="Bold" Text="Installed"/>
+        <TextBlock Grid.Row="3" Grid.Column="0" Margin="0,12,0,4" FontWeight="Bold" Text="Available"/>
+        <TextBlock Grid.Row="3" Grid.Column="2" Margin="0,12,0,4" FontWeight="Bold" Text="Installed"/>
 
         <!-- Available releases -->
-        <ListBox Grid.Row="3" Grid.Column="0" ItemsSource="{Binding AvailableReleases}" SelectedItem="{Binding SelectedRelease}">
+        <ListBox Grid.Row="4" Grid.Column="0" ItemsSource="{Binding AvailableReleases}" SelectedItem="{Binding SelectedRelease}">
             <ListBox.ItemTemplate>
                 <DataTemplate x:DataType="gh:ResolvedRelease">
                     <StackPanel>
@@ -128,12 +84,20 @@
             </ListBox.ItemTemplate>
         </ListBox>
 
+        <TextBlock Grid.Row="4" Grid.Column="0" Classes="hint" Text="{Binding EmptyReleasesText}" IsVisible="{Binding HasNoReleases}"
+                   HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" IsHitTestVisible="False"/>
+
         <!-- Installed instances -->
-        <ListBox Grid.Row="3" Grid.Column="2" ItemsSource="{Binding InstalledInstances}" SelectedItem="{Binding SelectedInstance}">
+        <ListBox Grid.Row="4" Grid.Column="2" ItemsSource="{Binding InstalledInstances}" SelectedItem="{Binding SelectedInstance}">
             <ListBox.ItemTemplate>
                 <DataTemplate x:DataType="inst:InstalledInstance">
                     <StackPanel>
-                        <TextBlock Text="{Binding DisplayVersion}" FontWeight="SemiBold"/>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock Text="{Binding DisplayVersion}" FontWeight="SemiBold"/>
+                            <Border Classes="badge" IsVisible="{Binding IsBeta}">
+                                <TextBlock Text="BETA"/>
+                            </Border>
+                        </StackPanel>
                         <TextBlock Text="not runnable" FontSize="11" Foreground="#c55" IsVisible="{Binding !IsRunnable}"/>
                     </StackPanel>
                 </DataTemplate>
@@ -141,20 +105,20 @@
         </ListBox>
 
         <!-- Action buttons -->
-        <StackPanel Grid.Row="4" Grid.Column="0" Orientation="Horizontal" Spacing="8" Margin="0,8,0,0">
-            <Button Content="Install / Update" FontWeight="Bold" Command="{Binding InstallCommand}"/>
+        <StackPanel Grid.Row="5" Grid.Column="0" Orientation="Horizontal" Spacing="8" Margin="0,8,0,0">
+            <Button Content="Install / Update" Classes="primary" FontWeight="Bold" Command="{Binding InstallCommand}"/>
             <Button Content="Cancel" Command="{Binding CancelInstallCommand}"/>
             <CheckBox Content="Update in place" IsChecked="{Binding SingleInstanceMode}" VerticalAlignment="Center"
-                      ToolTip.Tip="Keep one instance folder for this mod and overwrite it on each update — the game's path stays the same (desktop shortcuts keep working) and old versions don't pile up. The previous version's folders are removed after the next successful update."/>
+                      ToolTip.Tip="Keep one instance folder for this mod and overwrite it on each update — the game's path stays the same (desktop shortcuts keep working) and old versions don't pile up. The previous version's folders are removed after the next successful update. Beta has its own folder and never replaces stable."/>
         </StackPanel>
-        <Grid Grid.Row="4" Grid.Column="2" ColumnDefinitions="Auto,*,Auto" Margin="0,8,0,0">
-            <Button Grid.Column="0" Content="Play" Classes="play" Command="{Binding PlayCommand}" MinWidth="100"
+        <Grid Grid.Row="5" Grid.Column="2" ColumnDefinitions="Auto,*,Auto" Margin="0,8,0,0">
+            <Button Grid.Column="0" Content="Play" Classes="go" Command="{Binding PlayCommand}" MinWidth="100"
                     FontWeight="Bold" HorizontalContentAlignment="Center"/>
             <Button Grid.Column="2" Content="{Binding DeleteButtonText}" Classes="danger" Command="{Binding DeleteCommand}"/>
         </Grid>
 
         <!-- Open data folders (per project, shared across its installed versions) -->
-        <Grid Grid.Row="5" Grid.Column="0" Grid.ColumnSpan="3" ColumnDefinitions="*,Auto" Margin="0,10,0,0">
+        <Grid Grid.Row="6" Grid.Column="0" Grid.ColumnSpan="3" ColumnDefinitions="*,Auto" Margin="0,10,0,0">
             <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8">
                 <TextBlock Text="Open folder:" VerticalAlignment="Center" Opacity="0.8"/>
                 <Button Content="Data" Command="{Binding OpenDataFolderCommand}"/>
@@ -166,7 +130,7 @@
         </Grid>
 
         <!-- Status + progress -->
-        <StackPanel Grid.Row="6" Grid.Column="0" Grid.ColumnSpan="3" Margin="0,12,0,0" Spacing="4">
+        <StackPanel Grid.Row="7" Grid.Column="0" Grid.ColumnSpan="3" Margin="0,12,0,0" Spacing="4">
             <ProgressBar Minimum="0" Maximum="100" Value="{Binding Progress}" IsIndeterminate="{Binding IsBusy}" Height="6"/>
             <TextBlock Text="{Binding Status}" TextWrapping="Wrap"/>
             <TextBox x:Name="SessionLogTextBox"
