@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Reflection;
 
 namespace CameoIFV.Core.Update;
 
@@ -88,6 +89,7 @@ public sealed class LauncherSelfUpdater
                 ?? throw new InvalidDataException($"Update package does not contain {ctx.ExecutableName}.");
             var packageRoot = Path.GetDirectoryName(newExe)!;
 
+            LoadEverything();
             SwapIntoPlace(packageRoot, ctx);
 
             TryDeleteDir(stagingDir);
@@ -142,6 +144,32 @@ public sealed class LauncherSelfUpdater
             if (renamedAside && !File.Exists(runningExe) && File.Exists(oldExe))
                 File.Move(oldExe, runningExe);
             throw;
+        }
+    }
+
+    /// <summary>
+    /// The published app is one file that reads each of its libraries from itself on first use. After
+    /// the swap that file is the new version, so anything not loaded by then cannot be, and starting
+    /// the new copy fails. Load them all while the file is still ours.
+    /// </summary>
+    private static void LoadEverything()
+    {
+        if (Assembly.GetEntryAssembly() is not { } entry)
+            return;
+
+        var seen = new HashSet<string>();
+        var waiting = new Queue<Assembly>();
+        waiting.Enqueue(entry);
+        while (waiting.Count > 0)
+        {
+            foreach (var name in waiting.Dequeue().GetReferencedAssemblies())
+            {
+                if (!seen.Add(name.FullName))
+                    continue;
+
+                try { waiting.Enqueue(Assembly.Load(name)); }
+                catch (Exception e) when (e is IOException or BadImageFormatException) { }
+            }
         }
     }
 
