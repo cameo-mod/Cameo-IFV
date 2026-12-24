@@ -127,7 +127,33 @@ public sealed class InstallOrchestrator
         var dlProgress = progress is null
             ? null
             : new Progress<UpdateProgress>(p => progress.Report(new InstallProgress(InstallPhase.Downloading, p.BytesTransferred, p.TotalBytes, updater.Mode, p.Message)));
-        await updater.UpdateAsync(plan, dlProgress, cancellationToken);
+        var checksumChecked = false;
+        try
+        {
+            await updater.UpdateAsync(plan, dlProgress, cancellationToken);
+            if (updater.Mode == UpdateMode.IncrementalZsync)
+            {
+                VerifyDigest(plan.OutputZipPath, release.AssetDigest);
+                checksumChecked = true;
+            }
+        }
+        catch (Exception e) when (updater.Mode == UpdateMode.IncrementalZsync && !cancellationToken.IsCancellationRequested)
+        {
+            // Patching is only a shortcut: a stale or unreachable .zsync must not block the install.
+            TryDelete(plan.OutputZipPath);
+            plan = new UpdatePlan
+            {
+                AssetUrl = plan.AssetUrl,
+                AssetSize = plan.AssetSize,
+                OutputZipPath = plan.OutputZipPath,
+            };
+            updater = _updaters.ForPlan(plan);
+            ReportDetail(progress, InstallPhase.Downloading, updater.Mode, $"""
+            Updating from the earlier download did not work: {e.Message}
+            Downloading the whole file instead (full download).
+            """);
+            await updater.UpdateAsync(plan, dlProgress, cancellationToken);
+        }
 
         // In "update in place" mode every release lands in one fixed folder, which SwapIntoPlace then
         // overwrites — giving a stable executable path. The real version still lives in the metadata.
@@ -143,7 +169,8 @@ public sealed class InstallOrchestrator
             Target archive: {plan.OutputZipPath}
             Archive size on disk: {FormatBytes(archiveSize)}
             """);
-            VerifyDigest(plan.OutputZipPath, release.AssetDigest);
+            if (!checksumChecked)
+                VerifyDigest(plan.OutputZipPath, release.AssetDigest);
             VerifyZip(plan.OutputZipPath);
 
             // 3. Extract into a staging directory, then swap into place only after extraction succeeds.

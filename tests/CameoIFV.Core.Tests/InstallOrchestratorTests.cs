@@ -404,4 +404,109 @@ public class InstallOrchestratorTests
             if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
         }
     }
+
+    /// <summary>A zsync path that fails, or assembles the wrong file, beside a full download that works.</summary>
+    private sealed class BadZsync : IUpdaterFactory, IUpdater
+    {
+        private readonly FakeUpdater _full;
+        private readonly byte[]? _wrong;
+        public BadZsync(byte[] good, byte[]? wrong = null) { _full = new FakeUpdater(good); _wrong = wrong; }
+        public List<UpdatePlan> FullPlans { get; } = new();
+        public UpdateMode Mode => UpdateMode.IncrementalZsync;
+
+        public IUpdater ForPlan(UpdatePlan plan)
+        {
+            if (plan.ZsyncUrl is not null)
+                return this;
+            FullPlans.Add(plan);
+            return _full;
+        }
+
+        public async Task UpdateAsync(UpdatePlan plan, IProgress<UpdateProgress>? progress, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Directory.CreateDirectory(Path.GetDirectoryName(plan.OutputZipPath)!);
+            await File.WriteAllBytesAsync(plan.OutputZipPath, _wrong ?? new byte[] { 1 }, cancellationToken);
+            if (_wrong is null)
+                throw new HttpRequestException("the control file could not be fetched");
+        }
+    }
+
+    private sealed class Collect : IProgress<InstallProgress>
+    {
+        public List<InstallProgress> Seen { get; } = new();
+        public void Report(InstallProgress value) => Seen.Add(value);
+    }
+
+    private static ResolvedRelease WithZsync(byte[] zip)
+    {
+        var release = Release("playtest-20260701");
+        return new()
+        {
+            Channel = release.Channel,
+            TagName = release.TagName,
+            DisplayName = release.DisplayName,
+            PublishedAt = release.PublishedAt,
+            Prerelease = release.Prerelease,
+            AssetUrl = release.AssetUrl,
+            AssetName = release.AssetName,
+            AssetSize = release.AssetSize,
+            AssetId = release.AssetId,
+            AssetUpdatedAt = release.AssetUpdatedAt,
+            ZsyncUrl = new Uri("https://example/zip.zsync"),
+            AssetDigest = "sha256:" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(zip)),
+        };
+    }
+
+    [Theory]
+    [InlineData(false)] // zsync itself throws
+    [InlineData(true)]  // zsync finishes, but with a file that fails GitHub's checksum
+    public async Task FailedZsync_FallsBackToAFullDownload(bool assemblesTheWrongFile)
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"ifv-install-{Guid.NewGuid():N}");
+        try
+        {
+            var paths = new LauncherPaths(root);
+            var zip = MakeZip(("CameoMod.exe", "MZ"), ("marker.txt", "full"));
+            var updaters = new BadZsync(zip, assemblesTheWrongFile ? MakeZip(("CameoMod.exe", "old")) : null);
+            var log = new Collect();
+
+            var result = await new InstallOrchestrator(paths, new UpdatePlanner(paths), updaters)
+                .InstallAsync(CameoMod(), WithZsync(zip), log, default);
+
+            Assert.Equal("full", await File.ReadAllTextAsync(Path.Combine(result.InstanceDir, "marker.txt")));
+            var full = Assert.Single(updaters.FullPlans);
+            Assert.Null(full.SeedZipPath);
+            Assert.Contains(log.Seen, p => p.Detail is not null && p.Detail.Contains("full download", StringComparison.OrdinalIgnoreCase));
+            Assert.Equal(UpdateMode.FullDownload, log.Seen.Last().UpdateMode);
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task CancelledZsync_DoesNotStartAFullDownload()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"ifv-install-{Guid.NewGuid():N}");
+        try
+        {
+            var paths = new LauncherPaths(root);
+            var zip = MakeZip(("CameoMod.exe", "MZ"));
+            var updaters = new BadZsync(zip);
+            using var cancel = new CancellationTokenSource();
+            cancel.Cancel();
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                new InstallOrchestrator(paths, new UpdatePlanner(paths), updaters)
+                    .InstallAsync(CameoMod(), WithZsync(zip), progress: null, cancel.Token));
+
+            Assert.Empty(updaters.FullPlans);
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
 }
