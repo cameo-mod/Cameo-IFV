@@ -62,7 +62,7 @@
         </Grid>
 
         <Border Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="3" Classes="betaStrip" Margin="0,10,0,0" IsVisible="{Binding IsBetaChannel}">
-            <TextBlock TextWrapping="Wrap" Text="Beta is a test build. It installs next to your stable game and uses its own copy of settings, replays and career. Online you can only play with others on Beta."/>
+            <TextBlock TextWrapping="Wrap" Text="Beta installs next to your stable game and uses its own copy of settings, replays and career. Online you can only play with others on the same build. A full release newer than the last test build is listed here too."/>
         </Border>
 
         <!-- Column headers -->

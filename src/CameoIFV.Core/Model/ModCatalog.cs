@@ -90,6 +90,12 @@ public sealed class ReleaseSource
     /// the active platform key selects which asset suffix to match in a release.
     /// </summary>
     public Dictionary<string, AssetFilter> Assets { get; set; } = new();
+
+    /// <summary>
+    /// For a test channel: the assets of a full release, so that one published after the newest test
+    /// build reaches this channel too. Empty leaves the channel with its own releases only.
+    /// </summary>
+    public Dictionary<string, AssetFilter> FullReleaseAssets { get; set; } = new();
 }
 
 /// <summary>

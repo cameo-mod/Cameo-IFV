@@ -47,6 +47,8 @@ public sealed class GitHubReleaseProvider : IReleaseProvider
             return Array.Empty<ResolvedRelease>();
 
         var resolved = new List<ResolvedRelease>();
+        var fullReleases = new List<ResolvedRelease>();
+        var fullFilter = source.FullReleaseAssets.GetValueOrDefault(platform);
         var maxPages = source.Releases == ReleaseFilter.Prerelease ? PrereleasePages : Pages;
 
         // GitHub lists newest first. A run of releases belonging to another channel can fill whole
@@ -66,6 +68,15 @@ public sealed class GitHubReleaseProvider : IReleaseProvider
                 if (dto.Draft)
                     continue;
 
+                // A full release, looked at from a channel that otherwise lists test builds.
+                if (fullFilter is not null && !dto.Prerelease)
+                {
+                    if (!(source.TagPattern is { } test && Regex.IsMatch(dto.TagName, test, RegexOptions.IgnoreCase))
+                        && Resolve(source, dto, fullFilter) is { } full)
+                        fullReleases.Add(full);
+                    continue;
+                }
+
                 if ((source.Releases == ReleaseFilter.Published && dto.Prerelease)
                     || (source.Releases == ReleaseFilter.Prerelease && !dto.Prerelease))
                     continue;
@@ -74,44 +85,58 @@ public sealed class GitHubReleaseProvider : IReleaseProvider
                     || (source.ExcludedTagPattern is { } never && Regex.IsMatch(dto.TagName, never, RegexOptions.IgnoreCase)))
                     continue;
 
-                var asset = dto.Assets.FirstOrDefault(a =>
-                    a.Name.EndsWith(filter.AssetSuffix, StringComparison.OrdinalIgnoreCase));
-                if (asset is null)
-                    continue;
-
-                Uri? zsyncUrl = null;
-                if (!string.IsNullOrEmpty(filter.ZsyncSuffix))
-                {
-                    var zsync = dto.Assets.FirstOrDefault(a =>
-                        a.Name.Equals(asset.Name + ".zsync", StringComparison.OrdinalIgnoreCase));
-                    if (zsync is not null)
-                        zsyncUrl = new Uri(zsync.BrowserDownloadUrl);
-                }
-
-                resolved.Add(new ResolvedRelease
-                {
-                    Channel = source.Channel,
-                    TagName = dto.TagName,
-                    DisplayName = string.IsNullOrWhiteSpace(dto.Name) ? dto.TagName : dto.Name,
-                    PublishedAt = dto.PublishedAt,
-                    Prerelease = dto.Prerelease,
-                    AssetUrl = new Uri(asset.BrowserDownloadUrl),
-                    AssetName = asset.Name,
-                    AssetSize = asset.Size,
-                    AssetId = asset.Id,
-                    AssetDigest = asset.Digest,
-                    AssetUpdatedAt = asset.UpdatedAt,
-                    ZsyncUrl = zsyncUrl,
-                });
+                if (Resolve(source, dto, filter) is { } release)
+                    resolved.Add(release);
             }
 
             if (dtos.Count < _perPage)
                 break;
         }
 
+        // Only what is newer than the newest test build: with no test build the channel stays empty.
+        if (resolved.Count > 0)
+        {
+            var newest = resolved.Max(r => r.PublishedAt);
+            resolved.AddRange(fullReleases.Where(r => r.PublishedAt > newest));
+        }
+
         return resolved
             .OrderByDescending(r => r.PublishedAt)
             .ToList();
+    }
+
+    /// <summary>The release as this source's channel installs it, or null when it lacks the asset.</summary>
+    private static ResolvedRelease? Resolve(ReleaseSource source, GitHubReleaseDto dto, AssetFilter filter)
+    {
+        var asset = dto.Assets.FirstOrDefault(a =>
+            a.Name.EndsWith(filter.AssetSuffix, StringComparison.OrdinalIgnoreCase));
+        if (asset is null)
+            return null;
+
+        Uri? zsyncUrl = null;
+        if (!string.IsNullOrEmpty(filter.ZsyncSuffix))
+        {
+            var zsync = dto.Assets.FirstOrDefault(a =>
+                a.Name.Equals(asset.Name + ".zsync", StringComparison.OrdinalIgnoreCase));
+            if (zsync is not null)
+                zsyncUrl = new Uri(zsync.BrowserDownloadUrl);
+        }
+
+        return new ResolvedRelease
+        {
+            Channel = source.Channel,
+            TagName = dto.TagName,
+            DisplayName = string.IsNullOrWhiteSpace(dto.Name) ? dto.TagName : dto.Name,
+            PublishedAt = dto.PublishedAt,
+            Prerelease = dto.Prerelease,
+            AssetUrl = new Uri(asset.BrowserDownloadUrl),
+            AssetName = asset.Name,
+            AssetSize = asset.Size,
+            AssetId = asset.Id,
+            AssetDigest = asset.Digest,
+            AssetUpdatedAt = asset.UpdatedAt,
+            ZsyncUrl = zsyncUrl,
+        };
     }
 
     /// <summary>GET with If-None-Match; returns the (possibly cached) JSON body, or null on failure.</summary>

@@ -31,10 +31,10 @@ public class ReleaseChannelTests : IDisposable
         ]
         """;
 
-    private sealed class Canned : HttpMessageHandler
+    private sealed class Canned(string listing) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-            => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(Listing) });
+            => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(listing) });
     }
 
     private static ModDefinition ShippedCameo()
@@ -45,9 +45,10 @@ public class ReleaseChannelTests : IDisposable
         return CatalogLoader.Load(Path.Combine(dir, "config", "catalog.default.json")).Mods.Single(m => m.Id == "cameo");
     }
 
-    private async Task<IReadOnlyList<ResolvedRelease>> List(ReleaseChannel channel)
+    private async Task<IReadOnlyList<ResolvedRelease>> List(ReleaseChannel channel, string listing = Listing)
     {
-        var provider = new GitHubReleaseProvider(new HttpClient(new Canned()), new ETagStore(Path.Combine(_root, "etags.json")));
+        var provider = new GitHubReleaseProvider(new HttpClient(new Canned(listing)),
+            new ETagStore(Path.Combine(_root, Guid.NewGuid().ToString("N") + ".json")));
         var source = ShippedCameo().Sources.Single(s => s.Channel == channel);
         return await provider.ListAsync(source, "windows", default);
     }
@@ -67,6 +68,44 @@ public class ReleaseChannelTests : IDisposable
         Assert.Equal("beta-20261226", release.TagName);
         Assert.Equal("sha256:ab", release.AssetDigest);
     }
+
+    private static string Entry(string tag, string day, bool prerelease, string zipSuffix) => $$"""
+        {"tag_name":"{{tag}}","published_at":"{{day}}T00:00:00Z","prerelease":{{(prerelease ? "true" : "false")}},"draft":false,"assets":[
+          {"id":1,"name":"CameoMod-{{tag}}{{zipSuffix}}","size":10,"digest":"sha256:ab","browser_download_url":"https://example/{{tag}}.zip"},
+          {"id":2,"name":"CameoMod-{{tag}}{{zipSuffix}}.zsync","size":10,"browser_download_url":"https://example/{{tag}}.zsync"}]}
+        """;
+
+    private const string Full = "-x64-winportable.zip";
+    private const string Test = "-x64-winportable-beta.zip";
+
+    /// <summary>A full release published after the beta, one before it, and a beta tag wrongly published as full.</summary>
+    private static readonly string AfterTheBeta = "[" + string.Join(",",
+        Entry("beta-20261227", "2026-12-27", prerelease: false, Full),
+        Entry("playtest-20261226", "2026-12-26", prerelease: false, Full),
+        Entry("beta-20261224", "2026-12-24", prerelease: true, Test),
+        Entry("playtest-20260709", "2026-07-09", prerelease: false, Full)) + "]";
+
+    [Fact]
+    public async Task AFullReleaseAfterTheBeta_IsOfferedOnStable()
+        => Assert.Equal(new[] { "playtest-20261226", "playtest-20260709" },
+            (await List(ReleaseChannel.Stable, AfterTheBeta)).Select(r => r.TagName));
+
+    [Fact]
+    public async Task AFullReleaseAfterTheBeta_ReachesBetaPlayersToo_AsABetaInstall()
+    {
+        var releases = await List(ReleaseChannel.Beta, AfterTheBeta);
+
+        Assert.Equal(new[] { "playtest-20261226", "beta-20261224" }, releases.Select(r => r.TagName));
+        var full = releases[0];
+        Assert.Equal(ReleaseChannel.Beta, full.Channel);
+        Assert.Equal("CameoMod-playtest-20261226-x64-winportable.zip", full.AssetName);
+        Assert.Equal("https://example/playtest-20261226.zsync", full.ZsyncUrl!.ToString());
+        Assert.Equal("sha256:ab", full.AssetDigest);
+    }
+
+    [Fact]
+    public async Task WithNoBetaAtAll_TheBetaTabStaysEmpty()
+        => Assert.Empty(await List(ReleaseChannel.Beta, "[" + Entry("playtest-20261226", "2026-12-26", prerelease: false, Full) + "]"));
 
     private sealed class ZipUpdater(byte[] zip) : IUpdater, IUpdaterFactory
     {

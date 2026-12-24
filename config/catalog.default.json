@@ -28,6 +28,12 @@
               "assetSuffix": "-x64-winportable-beta.zip",
               "zsyncSuffix": "-x64-winportable-beta.zip.zsync"
             }
+          },
+          "fullReleaseAssets": {
+            "windows": {
+              "assetSuffix": "-x64-winportable.zip",
+              "zsyncSuffix": "-x64-winportable.zip.zsync"
+            }
           }
         }
       ]

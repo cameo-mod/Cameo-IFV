@@ -15,7 +15,8 @@ Name inspired by RA2 Allied IFV.
 ## Stable and Beta
 
 Cameo has two channels. **Stable** (the default) lists the mod's full releases. **Beta** lists its
-prereleases whose Windows zip is named `...-x64-winportable-beta.zip`. A beta build installs beside
+prereleases whose Windows zip is named `...-x64-winportable-beta.zip`, and also any full release
+published after the newest of them. A beta install sits beside
 the stable one and runs with its own copy of settings, replays and career, so testing it cannot damage
 the stable game. Online, players can join only a server running the same build.
 
