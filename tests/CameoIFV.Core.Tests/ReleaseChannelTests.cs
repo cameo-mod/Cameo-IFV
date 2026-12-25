@@ -104,6 +104,19 @@ public class ReleaseChannelTests : IDisposable
     }
 
     [Fact]
+    public async Task ASecondBetaOfTheDay_IsListed_AndComesFirst()
+    {
+        var listing = "[" + string.Join(",",
+            Entry("beta-20261224-2", "2026-12-25", prerelease: true, Test),
+            Entry("beta-20261224", "2026-12-24", prerelease: true, Test),
+            Entry("beta-20261224-rc", "2026-12-23", prerelease: true, Test)) + "]";
+
+        Assert.Equal(new[] { "beta-20261224-2", "beta-20261224" },
+            (await List(ReleaseChannel.Beta, listing)).Select(r => r.TagName));
+        Assert.Empty(await List(ReleaseChannel.Stable, listing));
+    }
+
+    [Fact]
     public async Task WithNoBetaAtAll_TheBetaTabStaysEmpty()
         => Assert.Empty(await List(ReleaseChannel.Beta, "[" + Entry("playtest-20261226", "2026-12-26", prerelease: false, Full) + "]"));
 

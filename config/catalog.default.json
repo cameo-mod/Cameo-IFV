@@ -22,7 +22,7 @@
           "channel": "Beta",
           "repository": "cameo-mod/Cameo-mod",
           "releases": "Prerelease",
-          "tagPattern": "^beta-\\d{8}$",
+          "tagPattern": "^beta-\\d{8}(-\\d+)?$",
           "assets": {
             "windows": {
               "assetSuffix": "-x64-winportable-beta.zip",

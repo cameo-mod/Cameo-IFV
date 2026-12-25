@@ -20,7 +20,7 @@ published after the newest of them. A beta install sits beside
 the stable one and runs with its own copy of settings, replays and career, so testing it cannot damage
 the stable game. Online, players can join only a server running the same build.
 
-Publishing a beta: tag it `beta-YYYYMMDD`, mark the release as a prerelease, and use the `-beta.zip`
+Publishing a beta: tag it `beta-YYYYMMDD` (`beta-YYYYMMDD-2` for a second one that day), mark the release as a prerelease, and use the `-beta.zip`
 name. The name matters because launchers up to 2.3.1 list prereleases as ordinary builds.
 
 ## Dedicated server
